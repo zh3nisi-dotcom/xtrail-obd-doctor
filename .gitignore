@@ -3,3 +3,4 @@
 *.idsig
 build/
 *.apk
+!releases/*.apk
