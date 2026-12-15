@@ -1,0 +1,23 @@
+import kz.obdfuel.*;
+public class ParamsTest {
+    static void c(String name, int pid, double exp, int... b) {
+        double v = Params.decode(pid, b);
+        System.out.printf("%-28s %-8.3f %s%n", name, v, Math.abs(v - exp) < 0.01 ? "OK" : "FAIL exp " + exp);
+    }
+    public static void main(String[] a) {
+        c("coolant 0x7B", 0x05, 83, 0x7B);
+        c("iat 0x19", 0x0F, -15, 0x19);
+        c("ambient 0x1E", 0x46, -10, 0x1E);
+        c("oil 0x82", 0x5C, 90, 0x82);
+        c("cat temp 0x1A,0x2C", 0x3C, 632.4, 0x1A, 0x2C);
+        c("abs load 0x00,0x80", 0x43, 50.196, 0x00, 0x80);
+        c("purge 0x80", 0x2E, 50.196, 0x80);
+        c("pedal 0x33", 0x49, 20, 0x33);
+        c("run time 0x01,0x2C", 0x1F, 300, 0x01, 0x2C);
+        c("dist since clr 0x10,0x6A", 0x31, 4202, 0x10, 0x6A);
+        c("lambda 0x80,0x00", 0x34, 1.0, 0x80, 0x00, 0x80, 0x00);
+        c("fuel press 0x64", 0x0A, 300, 0x64);
+        c("rpm 0x1A,0xF8", 0x0C, 1726, 0x1A, 0xF8);
+        System.out.println("columns: " + LogData.COLUMNS.length + ", byPid(0x24) -> " + Params.byPid(0x24).col);
+    }
+}

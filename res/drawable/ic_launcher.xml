@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#1E5AA8"
+        android:pathData="M24,2 A22,22 0 1,1 23.99,2 Z" />
+    <!-- fuel pump body -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M14,12 h13 a2,2 0 0 1 2,2 v22 h-17 v-22 a2,2 0 0 1 2,-2 Z" />
+    <path android:fillColor="#1E5AA8"
+        android:pathData="M16,15 h9 v7 h-9 Z" />
+    <!-- hose -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M29,17 l5,4 v11 a2,2 0 0 0 4,0 v-14 l-3,-3 l-1.4,1.4 l2.4,2.4 v13.2 h-1 v-11.5 l-6,-4.8 Z" />
+    <!-- waveform -->
+    <path android:strokeColor="#FFC107" android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M15,30 l3,0 l2,-4 l2,7 l2,-3 l3,0" />
+</vector>
