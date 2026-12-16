@@ -71,7 +71,7 @@ public class MainActivity extends Activity implements ObdLogger.Listener {
         sv.addView(root);
 
         TextView h = new TextView(this);
-        h.setText("X-Trail OBD Doctor\nДиагностика расхода · Nissan X-Trail T32 2.5 · ELM327 · v1.3.1");
+        h.setText("X-Trail OBD Doctor\nДиагностика расхода · Nissan X-Trail T32 2.5 · ELM327 · v1.3.2");
         h.setTextSize(16); h.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(h);
 

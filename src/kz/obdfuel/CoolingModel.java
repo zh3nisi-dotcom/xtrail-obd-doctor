@@ -133,6 +133,27 @@ public class CoolingModel {
             R.metrics.put("Изменение ОЖ выше 65 °C", f("на ходу %s, на месте %s °C/мин",
                     ok(rateMove) ? f("%+.1f", rateMove) : "—", ok(rateIdle) ? f("%+.1f", rateIdle) : "—"));
 
+        // --- independent signature of a leaking thermostat: once warm (≥70 °C), ECT is clearly lower at speed
+        boolean leakAtSpeed = false;
+        {
+            boolean warm = false; List<Double> hi = new ArrayList<>(), lo = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                if (ok(es[i]) && es[i] >= 70) warm = true;
+                if (!warm || !ok(es[i]) || !(rpm[i] > 300) || !ok(spd[i])) continue;
+                if (spd[i] >= 70) hi.add(es[i]); else if (spd[i] > 3 && spd[i] < 55) lo.add(es[i]);
+            }
+            if (hi.size() > 60 && lo.size() > 60) {
+                double mh = mean(hi), ml = mean(lo);
+                R.metrics.put("ОЖ на скорости ≥70 / в городе (после прогрева)", f("%.0f / %.0f °C", mh, ml));
+                if (ml - mh > 4 && mh < 78) {
+                    leakAtSpeed = true;
+                    R.findings.add(new Analyzer.Finding(Analyzer.SEV_HIGH, "Термостат пропускает: мотор остывает на скорости",
+                            f("После прогрева на скорости ≥70 км/ч ОЖ в среднем %.0f °C, а в городе %.0f °C. Исправный термостат при обдуве радиатора прикрывается " +
+                                    "и держит ≈82–90 °C; падение на трассе значит, что жидкость постоянно идёт через радиатор. Мотор недогрет — расход выше.", mh, ml)));
+                }
+            }
+        }
+
         // --- thermostat opening: a real plateau (or overshoot+dip) that is NOT followed by further rise.
         // In severe cold the warm-up just slows down; that is not an opening.
         double warmRef = ok(warmRate) ? Math.max(warmRate, 1.0) : 3.0;
@@ -147,15 +168,18 @@ public class CoolingModel {
             if (!flat && !dip) continue;
             int cand = dip ? peakIdx : i;
             double base = es[cand];
-            // look ahead 8 min of running: a thermostat that opened keeps ECT within a few degrees
-            double ahead = 0, maxAhead = base; boolean drove = false;
-            for (int j = cand + 1; j < n && ahead < 480; j++) {
+            // look ahead: a thermostat that opened keeps ECT within a few degrees for the REST of the record;
+            // if ECT later climbs well above the candidate (e.g. at idle), the thermostat was still closed.
+            double ahead = 0, maxAhead = base, maxLater = base; boolean drove = false;
+            for (int j = cand + 1; j < n; j++) {
                 if (rpm[j] > 300) ahead += Math.min(5, tSec[j] - tSec[j - 1]);
-                if (ok(es[j])) maxAhead = Math.max(maxAhead, es[j]);
-                if (ok(spd[j]) && spd[j] > 15) drove = true;
+                if (ok(es[j])) { maxLater = Math.max(maxLater, es[j]); if (ahead < 480) maxAhead = Math.max(maxAhead, es[j]); }
+                if (ahead < 480 && ok(spd[j]) && spd[j] > 15) drove = true;
             }
-            if (maxAhead - base > 3.0) continue;                // still warming up later → not an opening
+            if (maxAhead - base > 3.0) continue;                // still warming up right after → not an opening
+            if (base < 80 && maxLater - base > 5.0) continue;   // reached clearly higher later → plateau was heat balance
             if (ahead < (dip ? 120 : 240)) continue;             // too little data after the candidate to confirm it
+            if (base < 80 && !drove && !dip) continue;           // a slow climb at idle is not an opening
             if (base < OPEN_MIN && !drove) continue;             // idle-only plateau in the cold = heat balance, not thermostat
             openIdx = cand; break;
         }
@@ -194,6 +218,7 @@ public class CoolingModel {
                 R.findings.add(new Analyzer.Finding(Analyzer.SEV_HIGH, "Термостат не открылся — признаки перегрева",
                         f("Температура дошла до %.0f °C без признаков открытия термостата. Возможна заклинившая в закрытом положении заслонка, " +
                                 "воздушная пробка или неисправность циркуляции (помпа). Опасно для двигателя.", maxE)));
+            else if (leakAtSpeed) { /* already reported */ }
             else if (heatLimited && maxE >= 65)
                 R.findings.add(new Analyzer.Finding(Analyzer.SEV_INFO, "Мотору не хватает тепла дойти до 82 °C",
                         f("За запись ОЖ дошла до %.0f °C%s. На ходу температура растёт (%+.1f °C/мин), на месте — %s. Так ведёт себя закрытый термостат, " +
