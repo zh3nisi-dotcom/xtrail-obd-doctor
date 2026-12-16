@@ -73,9 +73,19 @@ public class CoolingModel {
         if (ok(amb0)) coldSoak = Math.abs(ect0 - amb0) <= 8;
         else coldSoak = ok(iat0) && Math.abs(ect0 - iat0) <= 8 && ect0 < 35;
         R.ambientEst = ok(amb0) ? amb0 : (coldSoak ? Math.min(ect0, iat0) : Double.NaN);
+        String ambSrc = ok(amb0) ? "" : " (оценка по холодному двигателю)";
+        if (!ok(R.ambientEst)) {
+            // intake air at speed after a few minutes of driving ≈ outside air + a few degrees
+            List<Double> iMove = new ArrayList<>(); double drive = 0;
+            for (int i = 1; i < n; i++) {
+                if (ok(spd[i]) && spd[i] > 1) drive += Math.min(5, tSec[i] - tSec[i - 1]);
+                if (drive > 240 && ok(spd[i]) && spd[i] >= 35 && ok(iat[i])) iMove.add(iat[i]);
+            }
+            if (iMove.size() >= 10) { R.ambientEst = pct(iMove, 25) - 2; ambSrc = " (оценка по воздуху на впуске на ходу)"; }
+        }
         R.metrics.put("Темп. ОЖ на старте", f("%.0f °C", ect0));
         if (ok(iat0)) R.metrics.put("Темп. впуска на старте", f("%.0f °C", iat0));
-        if (ok(R.ambientEst)) R.metrics.put("Наружная температура", f("%.0f °C%s", R.ambientEst, ok(amb0) ? "" : " (оценка по холодному двигателю)"));
+        if (ok(R.ambientEst)) R.metrics.put("Наружная температура", f("≈ %.0f °C%s", R.ambientEst, ambSrc));
         R.metrics.put("Старт", coldSoak ? "холодный (двигатель остыл до улицы)" : ect0 > 60 ? "горячий" : "тёплый / частично остывший");
 
         // --- sensor plausibility on a cold soak
@@ -111,64 +121,107 @@ public class CoolingModel {
         double tTo70 = timeTo(tSec, ect, rpm, first, 70);
         if (ect0 < 50 && ok(tTo70)) R.metrics.put("Время прогрева до 70 °C", f("%.1f мин", tTo70 / 60));
 
-        // --- thermostat opening: warm-up slope collapses or ECT overshoots and dips
-        double warmRef = ok(warmRate) ? Math.max(warmRate, 1.5) : 3.0;
+        // --- heat-balance signature for ECT ≥ 65: rate while driving vs at idle
+        double mvS = 0, mvT = 0, idS = 0, idT = 0;
+        for (int i = 1; i < n; i++) {
+            if (!ok(ect[i]) || !ok(es[i]) || es[i] < 65 || !(rpm[i] > 300) || !ok(sl[i])) continue;
+            double dt = Math.min(5, tSec[i] - tSec[i - 1]);
+            if (ok(spd[i]) && spd[i] > 5) { mvS += sl[i] * dt; mvT += dt; } else if (ok(spd[i]) && spd[i] < 1) { idS += sl[i] * dt; idT += dt; }
+        }
+        double rateMove = mvT > 120 ? mvS / mvT : Double.NaN, rateIdle = idT > 120 ? idS / idT : Double.NaN;
+        if (ok(rateMove) || ok(rateIdle))
+            R.metrics.put("Изменение ОЖ выше 65 °C", f("на ходу %s, на месте %s °C/мин",
+                    ok(rateMove) ? f("%+.1f", rateMove) : "—", ok(rateIdle) ? f("%+.1f", rateIdle) : "—"));
+
+        // --- thermostat opening: a real plateau (or overshoot+dip) that is NOT followed by further rise.
+        // In severe cold the warm-up just slows down; that is not an opening.
+        double warmRef = ok(warmRate) ? Math.max(warmRate, 1.0) : 3.0;
         int openIdx = -1;
         double peak = Double.NEGATIVE_INFINITY; int peakIdx = -1;
         for (int i = 0; i < n; i++) {
             if (!ok(es[i])) continue;
             if (es[i] > peak) { peak = es[i]; peakIdx = i; }
             if (es[i] < 70) continue;
-            boolean flat = ok(sl[i]) && sl[i] <= Math.max(0.4, 0.25 * warmRef) && sustained(tSec, sl, i, 40, Math.max(0.6, 0.3 * warmRef));
-            boolean dip = peak >= 72 && peak - es[i] >= 1.5;
-            if (flat || dip) { openIdx = dip ? peakIdx : i; break; }
+            boolean flat = ok(sl[i]) && sl[i] <= Math.max(0.3, 0.25 * warmRef) && sustained(tSec, sl, i, 60, Math.max(0.5, 0.3 * warmRef));
+            boolean dip = peak >= 74 && peak - es[i] >= 2.0 && ok(spd[i]) && spd[i] > 5; // drop while driving, not idle heat loss
+            if (!flat && !dip) continue;
+            int cand = dip ? peakIdx : i;
+            double base = es[cand];
+            // look ahead 8 min of running: a thermostat that opened keeps ECT within a few degrees
+            double ahead = 0, maxAhead = base; boolean drove = false;
+            for (int j = cand + 1; j < n && ahead < 480; j++) {
+                if (rpm[j] > 300) ahead += Math.min(5, tSec[j] - tSec[j - 1]);
+                if (ok(es[j])) maxAhead = Math.max(maxAhead, es[j]);
+                if (ok(spd[j]) && spd[j] > 15) drove = true;
+            }
+            if (maxAhead - base > 3.0) continue;                // still warming up later → not an opening
+            if (ahead < (dip ? 120 : 240)) continue;             // too little data after the candidate to confirm it
+            if (base < OPEN_MIN && !drove) continue;             // idle-only plateau in the cold = heat balance, not thermostat
+            openIdx = cand; break;
         }
         // engine already warm at start: thermostat is regulating from the beginning
-        if (openIdx < 0 && ect0 >= 75) openIdx = first;
+        if (openIdx < 0 && ect0 >= 80) openIdx = first;
         R.openIdx = openIdx;
+        final boolean heatLimited = ok(rateMove) && rateMove > 0.25 && (!ok(rateIdle) || rateIdle < rateMove - 0.25);
         if (openIdx >= 0) {
-            R.openTemp = ect0 >= 75 && openIdx == first ? Double.NaN : maxAround(ect, tSec, openIdx, 30);
+            R.openTemp = ect0 >= 80 && openIdx == first ? Double.NaN : maxAround(ect, tSec, openIdx, 30);
             for (int i = 0; i < n; i++) R.phase[i] = ok(ect[i]) ? (i < openIdx ? 0 : 1) : -1;
             if (ok(R.openTemp)) {
                 R.metrics.put("Открытие термостата (оценка)", f("≈ %.0f °C через %.1f мин после старта", R.openTemp, (tSec[openIdx] - tSec[first]) / 60));
                 if (R.openTemp < OPEN_MIN)
                     R.findings.add(new Analyzer.Finding(Analyzer.SEV_HIGH, "Термостат открывается слишком рано",
-                            f("Рост температуры остановился уже на ≈%.0f °C (для QR25DE ожидается начало открытия ≈80–84 °C). Термостат, вероятно, " +
-                                    "приоткрыт постоянно: часть жидкости всё время идёт через радиатор (большой круг), мотор работает недогретым — смесь богаче, расход выше.", R.openTemp)));
+                            f("На ходу температура остановилась на ≈%.0f °C и дальше не росла (штатный термостат QR25DE начинает открываться при ≈82 °C). " +
+                                    "Вероятно, термостат приоткрыт постоянно или установлен низкотемпературный: часть жидкости всё время идёт через радиатор, " +
+                                    "мотор работает недогретым — смесь богаче, расход выше. Проверьте рукой верхний патрубок радиатора при ОЖ 70–75 °C: горячий — термостат пропускает.", R.openTemp)));
                 else if (R.openTemp > OPEN_MAX + 5)
                     R.findings.add(new Analyzer.Finding(Analyzer.SEV_WARN, "Термостат открывается поздно",
-                            f("Температура росла до ≈%.0f °C, прежде чем стабилизироваться (ожидается ≈80–90 °C). Термостат может подклинивать, либо " +
+                            f("Температура росла до ≈%.0f °C, прежде чем стабилизироваться (ожидается ≈82–90 °C). Термостат может подклинивать, либо " +
                                     "это работа вентилятора/радиатора на пределе. Следите за перегревом.", R.openTemp)));
+                else if (R.openTemp < 80)
+                    R.findings.add(new Analyzer.Finding(Analyzer.SEV_INFO, "Рост температуры остановился около " + Math.round(R.openTemp) + " °C",
+                            f("На ходу ОЖ держалась около %.0f °C — чуть ниже штатного открытия термостата (≈82 °C)%s. Это может быть начало открытия " +
+                                    "(в т. ч. неоригинальный термостат на 76–80 °C) или просто нехватка тепла при морозе и малой нагрузке. " +
+                                    "Различить поможет поездка 15–20 мин на 60–80 км/ч с печкой на минимуме: исправный штатный термостат даст 82–90 °C.",
+                                    R.openTemp, ok(R.ambientEst) ? f(", на улице ≈%.0f °C", R.ambientEst) : "")));
                 else
                     R.findings.add(new Analyzer.Finding(Analyzer.SEV_OK, "Термостат открывается вовремя",
-                            f("Переход с малого круга на большой — около %.0f °C, в пределах нормы.", R.openTemp)));
+                            f("Переход с малого круга на большой — около %.0f °C, в пределах нормы (штатно ≈82 °C).", R.openTemp)));
             } else R.metrics.put("Открытие термостата", "мотор был уже прогрет на старте");
         } else {
             for (int i = 0; i < n; i++) R.phase[i] = ok(ect[i]) ? 0 : -1;
+            String ambTxt = ok(R.ambientEst) ? f(" при ≈%.0f °C на улице", R.ambientEst) : "";
             if (maxE > 98)
                 R.findings.add(new Analyzer.Finding(Analyzer.SEV_HIGH, "Термостат не открылся — признаки перегрева",
                         f("Температура дошла до %.0f °C без признаков открытия термостата. Возможна заклинившая в закрытом положении заслонка, " +
                                 "воздушная пробка или неисправность циркуляции (помпа). Опасно для двигателя.", maxE)));
-            else if (runT > 15 * 60 && maxE < 70)
+            else if (heatLimited && maxE >= 65)
+                R.findings.add(new Analyzer.Finding(Analyzer.SEV_INFO, "Мотору не хватает тепла дойти до 82 °C",
+                        f("За запись ОЖ дошла до %.0f °C%s. На ходу температура растёт (%+.1f °C/мин), на месте — %s. Так ведёт себя закрытый термостат, " +
+                                "когда мороз, печка и малая нагрузка забирают почти всё тепло: признаков открытого термостата нет. Помогут утеплитель решётки радиатора, " +
+                                "более длинные поездки и меньше холостого хода. Для уверенности проверьте рукой верхний патрубок радиатора при ОЖ 70–75 °C — он должен быть холодным.",
+                                maxE, ambTxt, rateMove, ok(rateIdle) ? f("%+.1f °C/мин", rateIdle) : "нет данных")));
+            else if (runT > 20 * 60 && maxE < 70)
                 R.findings.add(new Analyzer.Finding(Analyzer.SEV_HIGH, "Двигатель не выходит на рабочую температуру",
-                        f("За %.0f мин работы ОЖ прогрелась только до %.0f °C. Исправный мотор даже в мороз выходит на ≈80–90 °C. Наиболее вероятно — " +
-                                "термостат постоянно открыт (жидкость сразу идёт на большой круг), реже — датчик температуры.", runT / 60, maxE)));
+                        f("За %.0f мин работы ОЖ прогрелась только до %.0f °C%s. Наиболее вероятно — термостат постоянно открыт " +
+                                "(жидкость сразу идёт на большой круг), реже — датчик температуры.", runT / 60, maxE, ambTxt)));
             else
                 R.findings.add(new Analyzer.Finding(Analyzer.SEV_INFO, "Мотор не успел выйти на рабочий режим",
-                        f("За запись ОЖ дошла до %.0f °C — момент открытия термостата не зафиксирован. Для проверки системы охлаждения нужна поездка 25+ минут от холодного старта.", maxE)));
+                        f("За запись ОЖ дошла до %.0f °C%s — момент открытия термостата не зафиксирован. Для проверки системы охлаждения нужна поездка 25+ минут, лучше с участком 60–80 км/ч.", maxE, ambTxt)));
         }
         R.metrics.put("Максимальная температура ОЖ", f("%.0f °C", maxE));
 
         // --- regulation in the big circuit
         if (openIdx >= 0) {
             List<Double> all = new ArrayList<>(), fastV = new ArrayList<>(), slowV = new ArrayList<>(), xs = new ArrayList<>(), ys = new ArrayList<>();
-            double regT = 0, inBand = 0, over100 = 0;
+            double regT = 0, inBand = 0, over100 = 0, driveT = 0;
+            List<Double> driveV = new ArrayList<>();
             for (int i = Math.max(1, openIdx); i < n; i++) {
                 if (!ok(ect[i]) || !(rpm[i] > 300)) continue;
                 double dt = Math.min(5, tSec[i] - tSec[i - 1]);
                 regT += dt; all.add(ect[i]);
                 if (ect[i] >= 80 && ect[i] <= 100) inBand += dt;
                 if (ect[i] > 100) over100 += dt;
+                if (ok(spd[i]) && spd[i] > 5) { driveV.add(ect[i]); driveT += dt; }
                 if (ok(spd[i])) {
                     if (spd[i] >= 70) fastV.add(ect[i]); else if (spd[i] < 30) slowV.add(ect[i]);
                     if (spd[i] > 5) { xs.add(spd[i]); ys.add(ect[i]); }
@@ -195,10 +248,20 @@ public class CoolingModel {
                 else if (p95 - p5 <= 10 && mean >= 82 && mean <= 98)
                     R.findings.add(new Analyzer.Finding(Analyzer.SEV_OK, "Регулирование температуры в норме",
                             f("На большом круге ОЖ держится %.0f…%.0f °C (среднее %.0f) — термостат регулирует нормально.", p5, p95, mean)));
-                else if (mean < 82)
-                    R.findings.add(new Analyzer.Finding(Analyzer.SEV_WARN, "Рабочая температура занижена",
-                            f("Средняя температура после прогрева %.0f °C (норма ≈85–95). Возможен частично открытый термостат; в сильный мороз с печкой на максимуме " +
-                                    "так бывает и у исправного мотора — сравните с поездкой при более мягкой погоде.", mean)));
+                else if (driveT >= 180 && mean(driveV) < 80) {
+                    double md = mean(driveV);
+                    boolean cold = ok(R.ambientEst) && R.ambientEst <= -10;
+                    if (heatLimited || cold)
+                        R.findings.add(new Analyzer.Finding(Analyzer.SEV_INFO, "Рабочая температура ниже нормы из-за мороза",
+                                f("В движении после прогрева в среднем %.0f °C (норма ≈85–95)%s. На ходу температура растёт, на стоянке с печкой падает — " +
+                                        "так работает закрытый термостат при нехватке тепла, а не открытый. Утеплитель решётки радиатора и более длинные поездки поднимут температуру. " +
+                                        "Для уверенности: при ОЖ 70–75 °C верхний патрубок радиатора должен быть холодным.", md,
+                                        ok(R.ambientEst) ? f(", на улице ≈%.0f °C", R.ambientEst) : "")));
+                    else
+                        R.findings.add(new Analyzer.Finding(Analyzer.SEV_WARN, "Рабочая температура занижена",
+                                f("В движении после прогрева в среднем %.0f °C (норма ≈85–95). Возможен частично открытый или низкотемпературный термостат. " +
+                                        "Проверьте рукой верхний патрубок радиатора при ОЖ 70–75 °C: горячий — термостат пропускает.", md)));
+                }
 
                 if (over100 > 60 || maxE > 105)
                     R.findings.add(new Analyzer.Finding(maxE > 105 ? Analyzer.SEV_HIGH : Analyzer.SEV_WARN, "Высокая температура ОЖ",

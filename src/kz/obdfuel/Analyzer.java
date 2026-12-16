@@ -82,10 +82,10 @@ public class Analyzer {
                 load = d.get("load"), stft = d.get("stft"), ltft = d.get("ltft"), ect = d.get("coolant"),
                 iat = d.get("iat"), map = d.get("map"), fss = d.get("fuel_status"), lamCmd = d.get("lambda_cmd"),
                 o2l = d.get("o2_lambda"), volt = d.get("volt"), fuelLvl = d.get("fuel_level"),
-                amb = d.get("ambient"), ecuRate = d.get("fuel_rate_ecu");
+                amb = d.get("ambient"), ecuRate = d.get("fuel_rate_ecu"), pedal = d.get("pedal");
 
         // carry forward slow PIDs so each row has the last known value
-        for (double[] a : new double[][]{ltft, ect, iat, map, fss, lamCmd, o2l, volt, fuelLvl, amb, stft, load, maf}) {
+        for (double[] a : new double[][]{ltft, ect, iat, map, fss, lamCmd, o2l, volt, fuelLvl, amb, stft, load, maf, pedal}) {
             double last = Double.NaN;
             for (int i = 0; i < n; i++) { if (ok(a[i])) last = a[i]; else a[i] = last; }
         }
@@ -95,7 +95,8 @@ public class Analyzer {
         boolean[] cut = new boolean[n];
         for (int i = 0; i < n; i++) {
             dt[i] = i == 0 ? 0 : Math.max(0, Math.min(5.0, (t[i] - t[i - 1]) / 1000.0));
-            cut[i] = LogData.isFuelCut(rpm[i], spd[i], load[i], fss[i]);
+            cut[i] = LogData.isFuelCut(rpm[i], spd[i], load[i], fss[i])
+                    || (ok(pedal[i]) && pedal[i] <= 1 && ok(spd[i]) && spd[i] > 15 && ok(rpm[i]) && rpm[i] > 1000 && ok(load[i]) && load[i] < 25);
             lph[i] = LogData.fuelLph(maf[i], stft[i], ltft[i], lamCmd[i], rpm[i], spd[i], load[i], fss[i], ecuRate[i], calib);
         }
 
@@ -178,14 +179,14 @@ public class Analyzer {
 
         // ---------------- open loop ----------------
         if (d.has("fuel_status")) {
-            double warmT = 0, olT = 0;
+            double warmT = 0, olT = 0, ol4T = 0;
             for (int i = 1; i < n; i++) {
                 if (!(rpm[i] > 300) || !(ect[i] >= 75) || cut[i] || !ok(fss[i])) continue;
                 if (ok(load[i]) && load[i] > 70) continue;
                 warmT += dt[i];
                 int s = (int) fss[i];
-                if ((s & 2) == 0 && (s & 16) == 0) olT += dt[i];
-                if ((s & 16) != 0 || (s & 8) != 0) olT += 0; // counted separately below
+                if ((s & 1) != 0 || (s & 8) != 0) olT += dt[i];   // open loop "cold" or "fault" on a warm engine
+                if ((s & 4) != 0) ol4T += dt[i];                  // open loop for load / decel fuel cut: normal
             }
             boolean fault = false;
             for (int i = 0; i < n; i++) if (ok(fss[i]) && (((int) fss[i]) & (8 | 16)) != 0) { fault = true; break; }
@@ -194,25 +195,28 @@ public class Analyzer {
                             "Обычно это связано с датчиком кислорода/AF-сенсором — проверьте коды ошибок и датчики."));
             if (warmT > 120) {
                 double frac = olT / warmT;
-                if (frac > 0.15) r.findings.add(new Finding(SEV_WARN, "Прогретый мотор часто в открытом контуре",
-                        f("%.0f%% времени на прогретом двигателе ЭБУ не использовал обратную связь по датчику кислорода. " +
-                                "Это бывает при неисправном/медленном AF-сенсоре или его подогреве, а также если ЭБУ считает " +
-                                "двигатель холодным (датчик температуры). В открытом контуре смесь обычно богаче.", frac * 100)));
+                r.summary.put("Открытый контур на прогретом моторе", f("%.0f%% отсечка/нагрузка (норма), %.0f%% «холодный/неисправность»", ol4T / warmT * 100, frac * 100));
+                if (frac > 0.10) r.findings.add(new Finding(SEV_WARN, "Прогретый мотор работает в режиме «холодного» открытого контура",
+                        f("%.0f%% времени на прогретом двигателе ЭБУ сообщал «открытый контур — холодный двигатель/неисправность» и не использовал AF-сенсор. " +
+                                "Возможен медленный AF-сенсор или его подогрев, либо ЭБУ считает двигатель холодным. Отсечка топлива при сбросе газа сюда не входит.", frac * 100)));
                 else r.findings.add(new Finding(SEV_OK, "Замкнутый контур",
-                        f("На прогретом двигателе ЭБУ %.0f%% времени работает по датчику кислорода — норма.", (1 - frac) * 100)));
+                        f("На прогретом двигателе ЭБУ работает по AF-сенсору; переходы в открытый контур — это отсечка топлива при сбросе газа и разгоны (%.0f%% времени), что нормально.", ol4T / warmT * 100)));
             }
         }
 
         // ---------------- upstream lambda ----------------
         if (d.has("o2_lambda")) {
-            Acc a = new Acc();
+            double[] o2raw = d.raw("o2_lambda");
+            List<Double> lv = new ArrayList<>();
             for (int i = 1; i < n; i++)
-                if (rpm[i] > 300 && ect[i] >= 75 && !cut[i] && ok(fss[i]) && (((int) fss[i]) & 2) != 0) a.add(o2l[i], dt[i]);
-            if (a.n > 30) {
-                double m = a.mean();
+                if (ok(o2raw[i]) && o2raw[i] > 0.5 && o2raw[i] < 1.3 && rpm[i] > 300 && ect[i] >= 75 && !cut[i] && ok(fss[i]) && (((int) fss[i]) & 2) != 0) lv.add(o2raw[i]);
+            if (lv.size() >= 15) {
+                Collections.sort(lv);
+                double m = lv.get(lv.size() / 2);
+                r.summary.put("λ по AF-сенсору (замкн. контур, медиана)", f("%.3f", m));
                 if (m < 0.97 || m > 1.03)
-                    r.findings.add(new Finding(SEV_WARN, "AF-сенсор: средняя лямбда не 1.0",
-                            f("В замкнутом контуре средняя λ = %.3f (норма ≈ 0,99–1,01). %s", m,
+                    r.findings.add(new Finding(SEV_WARN, "AF-сенсор: лямбда смещена от 1.0",
+                            f("В замкнутом контуре медиана λ = %.3f (норма ≈ 0,99–1,01). %s", m,
                                     m < 1 ? "Смесь стабильно богатая — проверьте AF-сенсор, форсунки, давление топлива, клапан адсорбера." :
                                             "Смесь стабильно бедная — возможен подсос воздуха или неточный AF-сенсор.")));
             }
@@ -304,7 +308,15 @@ public class Analyzer {
             if (p.col.equals("t_ms") || p.col.equals("fuel_status")) continue;
             double[] a = p.col.equals("fuel_lph") ? lph : d.raw(p.col);
             double mn = Double.POSITIVE_INFINITY, mx = Double.NEGATIVE_INFINITY, sum = 0; int c = 0;
-            for (int i = 0; i < n; i++) if (ok(a[i]) && rpm[i] > 300) { mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); sum += a[i]; c++; }
+            boolean o2 = p.col.equals("o2_lambda") || p.col.equals("o2s2_v") || p.col.equals("o2s1_v") || p.col.equals("lambda_cmd");
+            for (int i = 0; i < n; i++) {
+                if (!ok(a[i]) || !(rpm[i] > 300)) continue;
+                if (p.col.equals("timing") && a[i] >= 63) continue;          // 0xFF = invalid read
+                if (o2 && cut[i]) continue;                                   // fuel cut saturates sensors
+                if (p.col.equals("lambda_cmd") && a[i] < 0.5) continue;       // 0 reported during cut
+                if (p.col.equals("o2_lambda") && a[i] >= 1.99) continue;      // sensor at its limit
+                mn = Math.min(mn, a[i]); mx = Math.max(mx, a[i]); sum += a[i]; c++;
+            }
             if (c > 0) r.stats.add(new Stat(p.label, p.unit, p.fmt, mn, sum / c, mx, c));
         }
         for (String k : new String[]{"protocol", "adapter", "supported", "dist_since_clear_km", "warmups_since_clear", "dist_mil_km"})
@@ -432,11 +444,11 @@ public class Analyzer {
             double[] tim = d.get("timing");
             Acc a = new Acc();
             for (int i = 1; i < n; i++)
-                if (rpm[i] >= 1500 && rpm[i] <= 2600 && ok(load[i]) && load[i] < 50 && ect[i] >= 80 && spd[i] > 30) a.add(tim[i], dt[i]);
+                if (ok(tim[i]) && tim[i] < 63 && !cut[i] && rpm[i] >= 1100 && rpm[i] <= 2600 && ok(load[i]) && load[i] >= 25 && load[i] < 60 && ect[i] >= 70 && spd[i] > 20) a.add(tim[i], dt[i]);
             if (a.sw > 60) {
-                r.summary.put("УОЗ при лёгком крейсерском режиме", f("%.0f°", a.mean()));
+                r.summary.put("УОЗ под нагрузкой 25–60 %", f("%.0f°", a.mean()));
                 if (a.mean() < 15) r.findings.add(new Finding(SEV_INFO, "Низкий угол опережения зажигания",
-                        f("При лёгкой нагрузке УОЗ в среднем %.0f° (у исправного QR25DE обычно заметно больше 20°). ЭБУ может убирать угол из-за детонации: " +
+                        f("Под нагрузкой УОЗ в среднем %.0f° (у исправного QR25DE обычно заметно больше 20°). ЭБУ может убирать угол из-за детонации: " +
                                 "некачественный бензин, нагар, датчик детонации. Поздний угол снижает КПД и повышает расход.", a.mean())));
             }
         }

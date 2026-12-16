@@ -71,7 +71,7 @@ public class MainActivity extends Activity implements ObdLogger.Listener {
         sv.addView(root);
 
         TextView h = new TextView(this);
-        h.setText("Логгер расхода топлива\nNissan X-Trail T32 2.5 · ELM327 Bluetooth · v1.2");
+        h.setText("Логгер расхода топлива\nNissan X-Trail T32 2.5 · ELM327 Bluetooth · v1.3");
         h.setTextSize(16); h.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(h);
 
@@ -302,7 +302,7 @@ public class MainActivity extends Activity implements ObdLogger.Listener {
             tvCooling.setText("Система охлаждения: " + cooling);
             if (cooling.startsWith("ПЕРЕГРЕВ") || cooling.startsWith("⚠")) setCoolingColor(0xFFFFEBEE, 0xFFC62828);
             else if (cooling.startsWith("Рабочий")) setCoolingColor(0xFFE8F5E9, 0xFF2E7D32);
-            else if (cooling.startsWith("Горячо") || cooling.startsWith("Ниже")) setCoolingColor(0xFFFFF3E0, 0xFFEF6C00);
+            else if (cooling.startsWith("Горячо") || cooling.startsWith("Ниже") || cooling.contains("не хватает")) setCoolingColor(0xFFFFF3E0, 0xFFEF6C00);
             else setCoolingColor(0xFFE3F2FD, 0xFF1565C0);
             tvRows.setText("Записано строк: " + rows);
         });

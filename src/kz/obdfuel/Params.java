@@ -78,7 +78,7 @@ public class Params {
             case 0x0A: return A * 3.0;
             case 0x0B: case 0x0D: case 0x33: return A;
             case 0x0C: return two ? (256 * A + B) / 4.0 : Double.NaN;
-            case 0x0E: return A / 2.0 - 64;
+            case 0x0E: return A == 0xFF ? Double.NaN : A / 2.0 - 64;   // 0xFF = invalid read on some ECUs
             case 0x10: return two ? (256 * A + B) / 100.0 : Double.NaN;
             case 0x14: case 0x15: return A / 200.0;
             case 0x1F: case 0x21: case 0x31: return two ? 256 * A + B : Double.NaN;

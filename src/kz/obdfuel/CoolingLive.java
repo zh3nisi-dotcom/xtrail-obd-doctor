@@ -15,7 +15,7 @@ public class CoolingLive {
         double r = rate(90);
         if (!opened && ect >= 30 && ect <= 70 && !Double.isNaN(r)) warmRate = Double.isNaN(warmRate) ? r : warmRate * 0.9 + r * 0.1;
         if (ect > peak) peak = ect;
-        if (!opened && ect >= 70) {
+        if (!opened && ect >= 80) {   // standard QR25DE thermostat starts opening ≈82 °C; slower warm-up in frost is not an opening
             double ref = Double.isNaN(warmRate) ? 3 : Math.max(1.5, warmRate);
             if ((!Double.isNaN(r) && r <= Math.max(0.4, 0.25 * ref) && spanSec() > 60) || (peak >= 72 && peak - ect >= 1.5)) {
                 opened = true; openTemp = peak;
@@ -40,21 +40,41 @@ public class CoolingLive {
         return (c * sty - st * sy) / den * 60.0;
     }
 
-    public String status() {
-        if (win.isEmpty()) return "нет данных ОЖ";
-        double ect = win.peekLast()[1], r = rate(90);
-        String rs = Double.isNaN(r) ? "" : String.format(Locale.US, " · %+.1f °C/мин", r);
-        if (ect >= 105) return "ПЕРЕГРЕВ " + (int) ect + " °C" + rs;
+    private String shown = null, pending = null; private double pendingSince = Double.NaN;
+    private boolean above70;
+
+    private double meanSpeed(double sec) {
+        double tEnd = win.peekLast()[0], sum = 0; int c = 0;
+        for (double[] p : win) if (tEnd - p[0] <= sec && !Double.isNaN(p[2])) { sum += p[2]; c++; }
+        return c > 0 ? sum / c : Double.NaN;
+    }
+
+    /** Raw state without debounce. */
+    private String rawState(double ect, double r) {
+        if (ect >= 105) return "ПЕРЕГРЕВ";
+        if (ect >= 70) above70 = true; else if (ect < 67) above70 = false;
         if (!opened) {
-            if (ect < 70) return "Прогрев · малый круг (термостат закрыт)" + rs;
-            return "Подход к открытию термостата" + rs;
+            if (!above70) return "Прогрев · малый круг (термостат закрыт)";
+            double r2 = rate(120), v = meanSpeed(120);
+            if (!Double.isNaN(r2) && r2 < -0.5 && !Double.isNaN(v) && v > 40) return "⚠ Остывает на ходу ниже 82 °C — термостат может пропускать";
+            if (!Double.isNaN(r2) && r2 < -0.3) return "Малый круг · тепла не хватает (мороз/печка/ХХ)";
+            return "Малый круг · до открытия (≈82 °C)";
         }
         String op = Double.isNaN(openTemp) ? "" : String.format(Locale.US, " (открылся ≈%.0f °C)", openTemp);
-        if (!Double.isNaN(openTemp) && openTemp < CoolingModel.OPEN_MIN && ect < 80)
-            return String.format(Locale.US, "⚠ Большой круг открылся рано (≈%.0f °C) — термостат не закрыт?", openTemp) + rs;
-        if (ect < (Double.isNaN(openTemp) ? 82 : openTemp) - 5)
-            return "Ниже точки открытия — термостат должен закрыться" + rs;
-        if (ect > 100) return "Горячо · большой круг, вентилятор" + rs;
-        return "Рабочий режим · большой круг, регулирование" + op + rs;
+        if (ect < (Double.isNaN(openTemp) ? 82 : openTemp) - 5) return "Ниже точки открытия — термостат должен закрыться";
+        if (ect > 100) return "Горячо · большой круг, вентилятор";
+        return "Рабочий режим · большой круг, регулирование" + op;
+    }
+
+    public String status() {
+        if (win.isEmpty()) return "нет данных ОЖ";
+        double t = win.peekLast()[0], ect = win.peekLast()[1], r = rate(90);
+        String st = rawState(ect, r);
+        boolean urgent = st.startsWith("ПЕРЕГРЕВ") || shown == null;
+        if (urgent || st.equals(shown)) { shown = st; pending = null; }
+        else if (!st.equals(pending)) { pending = st; pendingSince = t; }
+        else if (t - pendingSince >= 60) { shown = st; pending = null; }  // change only after 60 s
+        String rs = Double.isNaN(r) ? "" : String.format(Locale.US, " · %+.1f °C/мин", r);
+        return (shown.startsWith("ПЕРЕГРЕВ") ? "ПЕРЕГРЕВ " + (int) ect + " °C" : shown) + rs;
     }
 }
