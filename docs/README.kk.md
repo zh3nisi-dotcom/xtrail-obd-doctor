@@ -1,6 +1,7 @@
 # X-Trail OBD Doctor — сипаттама (қазақша)
 
 🌐 [Русский](README.ru.md) · [English](README.en.md) · [Қазақша](README.kk.md)
+
 Терминдер мен олардың аудармасы — [сөздік](GLOSSARY.md).
 
 
