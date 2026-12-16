@@ -71,7 +71,7 @@ public class MainActivity extends Activity implements ObdLogger.Listener {
         sv.addView(root);
 
         TextView h = new TextView(this);
-        h.setText("X-Trail OBD Doctor\nДиагностика расхода · Nissan X-Trail T32 2.5 · ELM327 · v1.3.2");
+        h.setText("X-Trail OBD Doctor\nДиагностика расхода · Nissan X-Trail T32 2.5 · ELM327 · v1.4");
         h.setTextSize(16); h.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(h);
 
@@ -82,10 +82,15 @@ public class MainActivity extends Activity implements ObdLogger.Listener {
         tvAdapter = new TextView(this);
         tvAdapter.setTextSize(14);
         row.addView(tvAdapter, new LinearLayout.LayoutParams(0, -2, 1));
-        Button pick = new Button(this);
-        pick.setText("Выбрать адаптер");
-        pick.setOnClickListener(v -> withBtPermission(this::pickDevice));
-        row.addView(pick);
+        TextView gear = new TextView(this);
+        gear.setText("⚙  Настройки");
+        gear.setTextSize(15);
+        gear.setTextColor(0xFF2F4FC4);
+        gear.setPadding(dp(12), dp(12), dp(4), dp(12));
+        gear.setContentDescription("Настройки");
+        gear.setOnClickListener(v -> openSettings());
+        row.addView(gear);
+        tvAdapter.setOnClickListener(v -> openSettings());
         root.addView(row);
         updateAdapterLabel();
 
@@ -141,10 +146,6 @@ public class MainActivity extends Activity implements ObdLogger.Listener {
         });
         root.addView(scan, new LinearLayout.LayoutParams(-1, dp(56)));
 
-        Button demo = new Button(this);
-        demo.setText("Создать демо-запись (без машины)");
-        demo.setOnClickListener(v -> makeDemo());
-        root.addView(demo);
 
         TextView hdr = new TextView(this);
         hdr.setText("Все параметры (обновляются во время записи)");
@@ -255,15 +256,14 @@ public class MainActivity extends Activity implements ObdLogger.Listener {
             return;
         }
         withBtPermission(() -> {
-            String addr = prefs.getString("dev_addr", null);
-            if (addr == null) { pickDevice(); return; }
+            String addr = Prefs.deviceAddr(this);
+            if (addr == null) { toast("Выберите адаптер ELM327 в настройках"); openSettings(); return; }
             BluetoothDevice dev = bt().getRemoteDevice(addr);
-            double calib = AnalysisActivity.getCalib(prefs);
-            logger = new ObdLogger(dev, logDir(this), calib, this);
+            logger = new ObdLogger(dev, logDir(this), Prefs.calib(this), Prefs.fullPoll(this), this);
             logger.start();
             btnStart.setText("■  Остановить запись");
             tvDtc.setText("");
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (Prefs.keepScreen(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         });
     }
 
@@ -367,6 +367,31 @@ public class MainActivity extends Activity implements ObdLogger.Listener {
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    private void openSettings() {
+        if (logger != null && logger.isRunning()) { toast("Настройки применятся к следующей записи"); }
+        startActivity(new Intent(this, SettingsActivity.class));
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(android.view.Menu menu) {
+        android.view.MenuItem it = menu.add(0, 1, 0, "Настройки");
+        it.setIcon(android.R.drawable.ic_menu_preferences);
+        it.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(android.view.MenuItem item) {
+        if (item.getItemId() == 1) { openSettings(); return true; }
+        return super.onOptionsItemSelected(item);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (tvAdapter != null) updateAdapterLabel();
+    }
 
     @Override
     public void onBackPressed() {

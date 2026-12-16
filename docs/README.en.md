@@ -27,6 +27,19 @@ Requires an ELM327 adapter using **classic Bluetooth** (Bluetooth LE adapters ar
 4. The screen stays on while recording — keep the phone charging.
 5. After recording, open "Analysis"; the CSV file can be sent via "Share".
 
+## Settings
+
+The ⚙ icon at the top of the main screen opens "Settings":
+
+| Setting | What it does |
+|---|---|
+| ELM327 adapter | choose the paired adapter |
+| Polling mode | "Fuel" — only the parameters needed for fuel and cooling analysis, updated more often; "Full" — all ~30 parameters |
+| Correction factor | adjusts the fuel calculation using a full-tank-to-full-tank test (0.5–2.0) |
+| Keep screen on while recording | on/off |
+| Demo log, delete all logs | data management |
+| About | version and GitHub link |
+
 ## What is analysed
 
 | Area | What is checked |

@@ -28,11 +28,14 @@ public class ObdLogger implements Runnable {
     private final File dir;
     private final Listener L;
     private final double calib;
+    private final boolean fullPoll;
+    /** Slow PIDs still polled in the lighter "fuel" mode: wideband lambda, voltage, EVAP purge. */
+    private static final java.util.Set<Integer> ESSENTIAL_SLOW = new java.util.HashSet<>(java.util.Arrays.asList(0x34, 0x24, 0x42, 0x2E));
     private volatile boolean running = true;
     private Thread thread;
 
-    public ObdLogger(BluetoothDevice dev, File dir, double calib, Listener l) {
-        this.dev = dev; this.dir = dir; this.calib = calib; this.L = l;
+    public ObdLogger(BluetoothDevice dev, File dir, double calib, boolean fullPoll, Listener l) {
+        this.dev = dev; this.dir = dir; this.calib = calib; this.fullPoll = fullPoll; this.L = l;
     }
 
     public void start() { thread = new Thread(this, "obd-logger"); thread.start(); }
@@ -65,6 +68,7 @@ public class ObdLogger implements Runnable {
             meta.put("supported", elm.supportedList());
             meta.put("dtc_stored", stored);
             meta.put("dtc_pending", pending);
+            meta.put("poll_mode", fullPoll ? "full" : "fuel");
             for (int p : Params.ONCE) {
                 if (!elm.isSupported(p)) continue;
                 int[] b = elm.pid(p);
@@ -85,6 +89,7 @@ public class ObdLogger implements Runnable {
                 int pid = p.pid;
                 if (pid == 0x34 && !elm.isSupported(0x34) && elm.isSupported(0x24)) pid = 0x24;
                 if (!elm.isSupported(pid)) continue;
+                if (p.tier == Params.T_SLOW && !fullPoll && !ESSENTIAL_SLOW.contains(pid)) continue;
                 (p.tier == Params.T_FAST ? fast : p.tier == Params.T_MED ? med : slow).add(pid);
             }
             // coolant every second cycle: interleave it between the other medium PIDs

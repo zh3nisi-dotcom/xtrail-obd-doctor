@@ -42,7 +42,8 @@ public class AnalysisActivity extends Activity {
     private SharedPreferences prefs;
     private File current;
     private TextView tvFile;
-    private EditText etCalib;
+    private TextView tvCal;
+    private double shownCalib = Double.NaN;
     private LinearLayout report;
     private Uri lastExport;
 
@@ -50,6 +51,14 @@ public class AnalysisActivity extends Activity {
 
     static double getCalib(SharedPreferences p) {
         try { return Double.parseDouble(p.getString("calib", "1.0")); } catch (Exception e) { return 1.0; }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        double c = getCalib(prefs);
+        if (tvCal != null) tvCal.setText(String.format(Locale.US, "Калибровка расхода × %.2f — изменить в настройках ›", c));
+        if (!Double.isNaN(shownCalib) && c != shownCalib) analyze();   // re-run after the factor was changed
     }
 
     @Override
@@ -77,25 +86,11 @@ public class AnalysisActivity extends Activity {
         bar.addView(btn("Удалить", v -> deleteCurrent()));
         root.addView(hs);
 
-        LinearLayout cal = new LinearLayout(this);
-        cal.setPadding(0, dp(6), 0, dp(6));
-        TextView cl = new TextView(this);
-        cl.setText("Коэффициент калибровки расхода:");
-        cal.addView(cl, new LinearLayout.LayoutParams(0, -2, 1));
-        etCalib = new EditText(this);
-        etCalib.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        etCalib.setText(String.format(Locale.US, "%.2f", getCalib(prefs)));
-        etCalib.setEms(4);
-        cal.addView(etCalib);
-        cal.addView(btn("OK", v -> {
-            try {
-                double c = Double.parseDouble(etCalib.getText().toString().replace(',', '.'));
-                if (c < 0.5 || c > 2.0) throw new NumberFormatException();
-                prefs.edit().putString("calib", String.valueOf(c)).apply();
-                analyze();
-            } catch (NumberFormatException e) { toast("Введите число от 0.5 до 2.0"); }
-        }));
-        root.addView(cal);
+        tvCal = new TextView(this);
+        tvCal.setTextColor(0xFF5F6B7A);
+        tvCal.setPadding(0, dp(6), 0, dp(6));
+        tvCal.setOnClickListener(v -> startActivity(new android.content.Intent(this, SettingsActivity.class)));
+        root.addView(tvCal);
 
         report = new LinearLayout(this);
         report.setOrientation(LinearLayout.VERTICAL);
@@ -144,6 +139,7 @@ public class AnalysisActivity extends Activity {
         tvFile.setText(current.getName());
         addText("Анализ…", 0xFF555555, false);
         final double calib = getCalib(prefs);
+        shownCalib = calib;
         final File f = current;
         new Thread(() -> {
             try (InputStreamReader r = new InputStreamReader(new FileInputStream(f), "UTF-8")) {
