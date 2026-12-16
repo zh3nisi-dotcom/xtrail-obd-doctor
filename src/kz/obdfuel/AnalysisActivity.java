@@ -1,27 +1,22 @@
 package kz.obdfuel;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
-import android.database.Cursor;
-import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
@@ -33,83 +28,80 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
-public class AnalysisActivity extends Activity {
+public class AnalysisActivity extends BaseActivity {
     private static final int REQ_OPEN = 7;
     private SharedPreferences prefs;
     private File current;
-    private TextView tvFile;
-    private TextView tvCal;
-    private double shownCalib = Double.NaN;
+    private TextView tvSub, tvCal;
     private LinearLayout report;
-    private Uri lastExport;
-
-    int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+    private double shownCalib = Double.NaN;
 
     static double getCalib(SharedPreferences p) {
         try { return Double.parseDouble(p.getString("calib", "1.0")); } catch (Exception e) { return 1.0; }
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        double c = getCalib(prefs);
-        if (tvCal != null) tvCal.setText(String.format(Locale.US, "Калибровка расхода × %.2f — изменить в настройках ›", c));
-        if (!Double.isNaN(shownCalib) && c != shownCalib) analyze();   // re-run after the factor was changed
-    }
-
-    @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE);
-        ScrollView sv = new ScrollView(this);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(12), dp(10), dp(12), dp(30));
-        sv.addView(root);
-
-        tvFile = new TextView(this);
-        tvFile.setTextSize(14);
-        tvFile.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(tvFile);
+        LinearLayout root = scaffold(1);
+        tvSub = Ui.header(this, root, L.tr("Анализ", "Analysis", "Талдау"), "", Ui.gearButton(this));
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
-        LinearLayout bar = new LinearLayout(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout bar = Ui.row(this, 8);
+        bar.addView(action(L.tr("Выбрать запись", "Choose log", "Жазбаны таңдау"), true, v -> chooseFile()));
+        bar.addView(action(L.tr("Импорт CSV", "Import CSV", "CSV импорттау"), false, v -> importCsv()));
+        bar.addView(action(L.tr("В «Загрузки»", "To Downloads", "«Жүктеулерге»"), false, v -> export(false)));
+        bar.addView(action(L.tr("Поделиться", "Share", "Бөлісу"), false, v -> export(true)));
+        bar.addView(action(L.tr("Удалить", "Delete", "Жою"), false, v -> deleteCurrent()));
         hs.addView(bar);
-        bar.addView(btn("Выбрать запись", v -> chooseFile()));
-        bar.addView(btn("Импорт CSV", v -> importCsv()));
-        bar.addView(btn("Экспорт в Загрузки", v -> export(false)));
-        bar.addView(btn("Поделиться", v -> export(true)));
-        bar.addView(btn("Удалить", v -> deleteCurrent()));
-        root.addView(hs);
+        root.addView(hs, mt(hs, dp(16)));
 
-        tvCal = new TextView(this);
-        tvCal.setTextColor(0xFF5F6B7A);
-        tvCal.setPadding(0, dp(6), 0, dp(6));
-        tvCal.setOnClickListener(v -> startActivity(new android.content.Intent(this, SettingsActivity.class)));
+        tvCal = Ui.text(this, "", 13, Ui.MUTED, false);
+        tvCal.setPadding(dp(2), dp(10), 0, 0);
+        tvCal.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         root.addView(tvCal);
 
-        report = new LinearLayout(this);
-        report.setOrientation(LinearLayout.VERTICAL);
+        report = Ui.col(this, 0);
         root.addView(report);
-        setContentView(sv);
 
         String f = getIntent().getStringExtra("file");
         if (f != null) current = new File(f);
-        else {
-            File[] all = files();
-            if (all.length > 0) current = all[0];
-        }
+        else { File[] all = files(); if (all.length > 0) current = all[0]; }
         analyze();
     }
 
-    private Button btn(String t, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(t);
-        b.setAllCaps(false);
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String f = intent.getStringExtra("file");
+        if (f != null) { current = new File(f); analyze(); }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        double c = getCalib(prefs);
+        if (tvCal != null) tvCal.setText(L.trf("Калибровка расхода × %.2f — изменить в настройках ›",
+                "Fuel correction × %.2f — change in Settings ›", "Шығынды түзету × %.2f — баптауларда өзгерту ›", c));
+        if (!Double.isNaN(shownCalib) && c != shownCalib) analyze();
+    }
+
+    private Button action(String label, boolean primary, View.OnClickListener l) {
+        Button b = Ui.pill(this, label, primary ? Ui.ACCENT_DARK : 0, primary ? 0xFFFFFFFF : 0xFFC9D3DB, 44);
+        b.setTextSize(14);
         b.setOnClickListener(l);
         return b;
     }
@@ -123,21 +115,23 @@ public class AnalysisActivity extends Activity {
 
     private void chooseFile() {
         final File[] a = files();
-        if (a.length == 0) { toast("Записей пока нет"); return; }
+        if (a.length == 0) { toast(L.tr("Записей пока нет", "No logs yet", "Әзірге жазбалар жоқ")); return; }
         String[] names = new String[a.length];
-        for (int i = 0; i < a.length; i++) names[i] = a[i].getName() + String.format(Locale.US, "  (%.0f КБ)", a[i].length() / 1024.0);
-        new AlertDialog.Builder(this).setTitle("Записи").setItems(names, (d, w) -> { current = a[w]; analyze(); }).show();
+        for (int i = 0; i < a.length; i++) names[i] = a[i].getName() + String.format(Locale.US, "  (%.0f KB)", a[i].length() / 1024.0);
+        new AlertDialog.Builder(this).setTitle(L.tr("Записи", "Logs", "Жазбалар")).setItems(names, (d, w) -> { current = a[w]; analyze(); }).show();
     }
 
     private void analyze() {
         report.removeAllViews();
         if (current == null || !current.exists()) {
-            tvFile.setText("Нет записи для анализа");
-            addText("Сначала сделайте запись на главном экране или создайте демо-запись.", 0xFF555555, false);
+            tvSub.setText(L.tr("нет записи", "no log", "жазба жоқ"));
+            report.addView(note(L.tr("Сначала сделайте запись на экране «Запись» или создайте демо-запись в настройках.",
+                    "Record a log on the Record screen first, or create a demo log in Settings.",
+                    "Алдымен «Жазу» экранында жазба жасаңыз немесе баптауларда демо-жазба құрыңыз.")));
             return;
         }
-        tvFile.setText(current.getName());
-        addText("Анализ…", 0xFF555555, false);
+        tvSub.setText(current.getName());
+        report.addView(note(L.tr("Анализ…", "Analysing…", "Талдануда…")));
         final double calib = getCalib(prefs);
         shownCalib = calib;
         final File f = current;
@@ -145,134 +139,125 @@ public class AnalysisActivity extends Activity {
             try (InputStreamReader r = new InputStreamReader(new FileInputStream(f), "UTF-8")) {
                 LogData d = LogData.parse(r);
                 Analyzer.Report rep = Analyzer.analyze(d, calib);
-                runOnUiThread(() -> show(rep, d));
+                runOnUiThread(() -> show(rep));
             } catch (Exception e) {
-                runOnUiThread(() -> { report.removeAllViews(); addText("Ошибка чтения: " + e.getMessage(), 0xFFC62828, true); });
+                runOnUiThread(() -> { report.removeAllViews(); report.addView(note(L.tr("Ошибка чтения: ", "Read error: ", "Оқу қатесі: ") + e.getMessage())); });
             }
         }).start();
     }
 
-    private void show(Analyzer.Report rep, LogData d) {
+    private void show(Analyzer.Report rep) {
         report.removeAllViews();
-        header("Сводка");
-        addText(lines(rep.summary), 0xFF222222, false);
 
-        header("Что найдено");
-        java.util.Set<Analyzer.Finding> coolSet = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        report.addView(Ui.section(this, L.tr("Сводка", "Summary", "Қорытынды")));
+        report.addView(kvCard(rep.summary));
+
+        report.addView(Ui.section(this, L.tr("Что найдено", "Findings", "Табылғаны")));
+        Set<Analyzer.Finding> coolSet = Collections.newSetFromMap(new IdentityHashMap<>());
         coolSet.addAll(rep.coolingFindings);
-        for (Analyzer.Finding f : rep.findings) card(f, coolSet.contains(f) ? "Охлаждение · " : "");
+        for (Analyzer.Finding f : rep.findings) report.addView(finding(f, coolSet.contains(f) ? L.tr("Охлаждение · ", "Cooling · ", "Салқындату · ") : ""), cardLp());
 
         if (!rep.cooling.isEmpty()) {
-            header("Система охлаждения");
-            addText("Малый круг — термостат закрыт, жидкость идёт только через двигатель и печку. Большой круг — термостат открыт, " +
-                    "жидкость проходит через радиатор. Датчика на радиаторе в OBD нет, поэтому состояние термостата оценивается " +
-                    "по поведению температуры ОЖ: скорость прогрева, момент остановки роста, удержание температуры на скорости и после остывания.", 0xFF666666, false);
-            addText(lines(rep.cooling), 0xFF222222, false);
-            for (Analyzer.Finding f : rep.coolingFindings) card(f, "");
+            report.addView(Ui.section(this, L.tr("Система охлаждения", "Cooling system", "Салқындату жүйесі")));
+            report.addView(note(L.tr(
+                    "Малый круг — термостат закрыт, жидкость идёт через двигатель и печку. Большой круг — термостат открыт, жидкость проходит через радиатор. Датчика на радиаторе в OBD нет, поэтому термостат оценивается по поведению температуры ОЖ.",
+                    "Small circuit — thermostat closed, coolant flows through the engine and heater. Big circuit — thermostat open, coolant flows through the radiator. OBD has no radiator sensor, so the thermostat is judged from how the coolant temperature behaves.",
+                    "Кіші шеңбер — термостат жабық, сұйықтық қозғалтқыш пен пеш арқылы айналады. Үлкен шеңбер — термостат ашық, сұйықтық радиатор арқылы өтеді. OBD-де радиатор датчигі жоқ, сондықтан термостат СС температурасының өзгеруіне қарап бағаланады.")));
+            report.addView(kvCard(rep.cooling), cardLp());
+            for (Analyzer.Finding f : rep.coolingFindings) report.addView(finding(f, ""), cardLp());
         }
 
-        header("Графики");
+        report.addView(Ui.section(this, L.tr("Графики", "Charts", "Графиктер")));
         for (Analyzer.Series s : rep.charts) {
-            ChartView cv = new ChartView(this, s);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.setMargins(0, dp(6), 0, dp(6));
-            report.addView(cv, lp);
+            LinearLayout c = Ui.card(this, 10);
+            c.addView(new ChartView(this, s));
+            report.addView(c, cardLp());
         }
-        addText("Температуры: зелёная полоса — рабочий диапазон 85–95 °C, пунктир — 82 °C (начало открытия термостата) и 100 °C. " +
-                "Коррекции: пунктир ±10 %. Пороги ориентировочные; диагноз подтверждайте проверкой узла.", 0xFF777777, false);
+        report.addView(note(L.tr(
+                "Температуры: зелёная полоса — 85–95 °C, пунктир — 82 °C (начало открытия термостата) и 100 °C. Пороги анализа ориентировочные.",
+                "Temperatures: green band — 85–95 °C, dashed lines — 82 °C (thermostat starts to open) and 100 °C. Analysis thresholds are approximate.",
+                "Температуралар: жасыл жолақ — 85–95 °C, үзік сызық — 82 °C (термостат ашыла бастайды) және 100 °C. Талдау шектері шамамен алынған.")));
 
-        header("Все параметры записи (мин / среднее / макс)");
+        report.addView(Ui.section(this, L.tr("Все параметры (мин / сред. / макс)", "All parameters (min / mean / max)", "Барлық көрсеткіштер (мин / орт. / макс)")));
+        LinearLayout tc = Ui.card(this, 12);
         TableLayout tl = new TableLayout(this);
         tl.setStretchAllColumns(true);
         tl.setShrinkAllColumns(true);
-        tl.addView(row(true, "Параметр", "мин", "сред.", "макс"));
+        tl.addView(tr(true, L.tr("Параметр", "Parameter", "Көрсеткіш"), L.tr("мин", "min", "мин"), L.tr("сред.", "mean", "орт."), L.tr("макс", "max", "макс")));
         for (Analyzer.Stat st : rep.stats) {
             String u = st.unit.isEmpty() ? "" : ", " + st.unit;
-            tl.addView(row(false, st.label + u, String.format(Locale.US, st.fmt, st.min), String.format(Locale.US, st.fmt, st.mean), String.format(Locale.US, st.fmt, st.max)));
+            tl.addView(tr(false, st.label + u, String.format(Locale.US, st.fmt, st.min), String.format(Locale.US, st.fmt, st.mean), String.format(Locale.US, st.fmt, st.max)));
         }
-        report.addView(tl);
-        java.util.List<String> missing = new java.util.ArrayList<>();
-        java.util.Set<String> have = new java.util.HashSet<>();
+        tc.addView(tl);
+        report.addView(tc);
+        List<String> missing = new ArrayList<>();
+        Set<String> have = new HashSet<>();
         for (Analyzer.Stat st : rep.stats) have.add(st.label);
         for (Params.P p : Params.ALL) if (p.pid >= 0 && !p.col.equals("fuel_status") && !have.contains(p.label)) missing.add(p.label);
-        if (!missing.isEmpty()) addText("Нет данных (ЭБУ не поддерживает или не опрашивалось): " + String.join(", ", missing), 0xFF888888, false);
+        if (!missing.isEmpty()) report.addView(note(L.tr("Нет данных (ЭБУ не поддерживает или не опрашивалось): ", "No data (not supported by the ECU or not polled): ", "Дерек жоқ (ЭБУ қолдамайды немесе сұралмады): ") + String.join(", ", missing)));
 
         if (!rep.meta.isEmpty()) {
-            header("Сведения о записи");
-            java.util.Map<String, String> names = new java.util.LinkedHashMap<>();
-            names.put("protocol", "Протокол"); names.put("adapter", "Адаптер"); names.put("supported", "Поддерживаемые PID");
-            names.put("dist_since_clear_km", "Пробег после сброса ошибок, км"); names.put("warmups_since_clear", "Прогревов после сброса");
-            names.put("dist_mil_km", "Пробег с горящим Check Engine, км");
-            java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
-            for (java.util.Map.Entry<String, String> e : rep.meta.entrySet()) m.put(names.containsKey(e.getKey()) ? names.get(e.getKey()) : e.getKey(), e.getValue());
-            addText(lines(m), 0xFF444444, false);
+            report.addView(Ui.section(this, L.tr("Сведения о записи", "Log details", "Жазба туралы")));
+            Map<String, String> names = new LinkedHashMap<>();
+            names.put("protocol", L.tr("Протокол", "Protocol", "Протокол"));
+            names.put("adapter", L.tr("Адаптер", "Adapter", "Адаптер"));
+            names.put("supported", L.tr("Поддерживаемые PID", "Supported PIDs", "Қолдау көрсетілетін PID"));
+            names.put("dist_since_clear_km", L.tr("Пробег после сброса ошибок, км", "Distance since codes cleared, km", "Қателер өшірілгеннен бергі жол, км"));
+            names.put("warmups_since_clear", L.tr("Прогревов после сброса", "Warm-ups since cleared", "Өшірілгеннен бергі қызулар"));
+            names.put("dist_mil_km", L.tr("Пробег с горящим Check Engine, км", "Distance with Check Engine on, km", "Check Engine жанып тұрғандағы жол, км"));
+            Map<String, String> m = new LinkedHashMap<>();
+            for (Map.Entry<String, String> e : rep.meta.entrySet()) m.put(names.containsKey(e.getKey()) ? names.get(e.getKey()) : e.getKey(), e.getValue());
+            report.addView(kvCard(m));
         }
     }
 
-    private static String lines(java.util.Map<String, String> m) {
-        StringBuilder sb = new StringBuilder();
-        for (java.util.Map.Entry<String, String> e : m.entrySet()) sb.append("• ").append(e.getKey()).append(": ").append(e.getValue()).append('\n');
-        return sb.toString().trim();
+    private LinearLayout.LayoutParams cardLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(8);
+        return lp;
     }
 
-    private TableRow row(boolean head, String... cells) {
+    private TextView note(String s) {
+        TextView t = Ui.text(this, s, 13, Ui.DIM, false);
+        t.setPadding(dp(2), dp(8), dp(2), dp(4));
+        return t;
+    }
+
+    private LinearLayout kvCard(Map<String, String> m) {
+        LinearLayout c = Ui.card(this, 0);
+        int i = 0;
+        for (Map.Entry<String, String> e : m.entrySet()) {
+            if (i++ > 0) { View d = new View(this); d.setBackgroundColor(Ui.LINE); c.addView(d, new LinearLayout.LayoutParams(-1, 1)); }
+            LinearLayout r = Ui.col(this, 2);
+            r.setPadding(dp(16), dp(10), dp(16), dp(10));
+            r.addView(Ui.text(this, e.getKey(), 12, Ui.MUTED, false));
+            r.addView(Ui.text(this, e.getValue(), 15, Ui.TEXT, false));
+            c.addView(r);
+        }
+        return c;
+    }
+
+    private View finding(Analyzer.Finding f, String prefix) {
+        String[] tag = {L.tr("Норма", "OK", "Қалыпты"), L.tr("Инфо", "Info", "Ақпарат"), L.tr("Внимание", "Attention", "Назар аударыңыз"), L.tr("Вероятная причина", "Likely cause", "Ықтимал себеп")};
+        int s = Math.max(0, Math.min(3, f.severity));
+        LinearLayout c = Ui.col(this, 4);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.setBackground(Ui.round(this, Ui.SEV_BG[s], 16, Ui.SEV_STROKE[s]));
+        c.addView(Ui.text(this, tag[s].toUpperCase() + " · " + prefix + f.title, 15, Ui.SEV_TEXT[s], true));
+        c.addView(Ui.text(this, f.text, 14, Ui.TEXT, false));
+        return c;
+    }
+
+    private TableRow tr(boolean head, String... cells) {
         TableRow r = new TableRow(this);
-        r.setPadding(0, dp(3), 0, dp(3));
-        if (!head) r.setBackgroundColor(0x00000000);
+        r.setPadding(0, dp(4), 0, dp(4));
         for (int i = 0; i < cells.length; i++) {
-            TextView t = new TextView(this);
-            t.setText(cells[i]);
-            t.setTextSize(i == 0 ? 13 : 12);
+            TextView t = Ui.text(this, cells[i], i == 0 ? 13 : 12, head ? Ui.MUTED : (i == 0 ? Ui.TEXT : 0xFFC9D3DB), head);
             t.setPadding(dp(2), 0, dp(4), 0);
-            if (i > 0) t.setGravity(android.view.Gravity.END);
-            if (head) { t.setTypeface(Typeface.DEFAULT_BOLD); t.setTextColor(0xFF333333); }
+            if (i > 0) t.setGravity(Gravity.END);
             r.addView(t);
         }
         return r;
-    }
-
-    private void header(String t) {
-        TextView tv = new TextView(this);
-        tv.setText(t);
-        tv.setTextSize(17);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(0, dp(14), 0, dp(4));
-        report.addView(tv);
-    }
-
-    private void card(Analyzer.Finding f, String prefix) {
-        int[] colors = {0xFFE8F5E9, 0xFFE3F2FD, 0xFFFFF3E0, 0xFFFFEBEE};
-        int[] edge = {0xFF2E7D32, 0xFF1565C0, 0xFFEF6C00, 0xFFC62828};
-        String[] tag = {"✓ Норма", "ℹ Инфо", "⚠ Внимание", "‼ Вероятная причина"};
-        LinearLayout c = new LinearLayout(this);
-        c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(colors[f.severity]); bg.setCornerRadius(dp(8)); bg.setStroke(dp(1), edge[f.severity]);
-        c.setBackground(bg);
-        TextView t = new TextView(this);
-        t.setText(tag[f.severity] + " · " + prefix + f.title);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(edge[f.severity]);
-        t.setTextSize(15);
-        c.addView(t);
-        TextView x = new TextView(this);
-        x.setText(f.text);
-        x.setTextColor(0xFF222222);
-        x.setPadding(0, dp(4), 0, 0);
-        c.addView(x);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, dp(4), 0, dp(4));
-        report.addView(c, lp);
-    }
-
-    private void addText(String s, int color, boolean bold) {
-        TextView tv = new TextView(this);
-        tv.setText(s);
-        tv.setTextColor(color);
-        if (bold) tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(0, dp(4), 0, dp(4));
-        report.addView(tv);
     }
 
     // ---------------- import / export ----------------
@@ -301,14 +286,14 @@ public class AnalysisActivity extends Activity {
                 copy(in, out);
                 current = dst;
                 analyze();
-            } catch (Exception e) { toast("Не удалось импортировать: " + e.getMessage()); }
+            } catch (Exception e) { toast(L.tr("Не удалось импортировать: ", "Import failed: ", "Импорттау мүмкін болмады: ") + e.getMessage()); }
         }
     }
 
     private void export(boolean share) {
-        if (current == null || !current.exists()) { toast("Нет записи"); return; }
+        if (current == null || !current.exists()) { toast(L.tr("Нет записи", "No log", "Жазба жоқ")); return; }
         try {
-            Uri uri;
+            Uri uri = null;
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentResolver cr = getContentResolver();
                 ContentValues cv = new ContentValues();
@@ -316,40 +301,39 @@ public class AnalysisActivity extends Activity {
                 cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/csv");
                 cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/OBD");
                 uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-                if (uri == null) throw new Exception("MediaStore вернул null");
+                if (uri == null) throw new Exception("MediaStore");
                 try (OutputStream out = cr.openOutputStream(uri); InputStream in = new FileInputStream(current)) { copy(in, out); }
-                if (!share) toast("Сохранено: Загрузки/OBD/" + current.getName());
+                if (!share) toast(L.tr("Сохранено: Загрузки/OBD/", "Saved: Downloads/OBD/", "Сақталды: Жүктеулер/OBD/") + current.getName());
             } else {
                 File dir = new File(getExternalFilesDir(null), "export");
                 dir.mkdirs();
                 File dst = new File(dir, current.getName());
                 try (OutputStream out = new FileOutputStream(dst); InputStream in = new FileInputStream(current)) { copy(in, out); }
-                uri = null;
-                toast("Сохранено: " + dst.getAbsolutePath());
+                toast(L.tr("Сохранено: ", "Saved: ", "Сақталды: ") + dst.getAbsolutePath());
             }
             if (share) {
-                if (uri == null) { toast("Поделиться на этой версии Android нельзя — используйте файл из папки экспорта"); return; }
+                if (uri == null) { toast(L.tr("Поделиться на этой версии Android нельзя", "Sharing is not available on this Android version", "Android-тың бұл нұсқасында бөлісу мүмкін емес")); return; }
                 Intent s = new Intent(Intent.ACTION_SEND);
                 s.setType("text/csv");
                 s.putExtra(Intent.EXTRA_STREAM, uri);
-                s.putExtra(Intent.EXTRA_SUBJECT, "OBD лог " + current.getName());
+                s.putExtra(Intent.EXTRA_SUBJECT, "OBD log " + current.getName());
                 s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivity(Intent.createChooser(s, "Отправить CSV"));
+                startActivity(Intent.createChooser(s, L.tr("Отправить CSV", "Send CSV", "CSV жіберу")));
             }
         } catch (Exception e) {
-            toast("Ошибка экспорта: " + e.getMessage());
+            toast(L.tr("Ошибка экспорта: ", "Export error: ", "Экспорт қатесі: ") + e.getMessage());
         }
     }
 
     private void deleteCurrent() {
         if (current == null) return;
-        new AlertDialog.Builder(this).setTitle("Удалить запись?").setMessage(current.getName())
-                .setPositiveButton("Удалить", (d, w) -> {
+        new AlertDialog.Builder(this).setTitle(L.tr("Удалить запись?", "Delete this log?", "Жазбаны жою керек пе?")).setMessage(current.getName())
+                .setPositiveButton(L.tr("Удалить", "Delete", "Жою"), (d, w) -> {
                     current.delete();
                     File[] a = files();
                     current = a.length > 0 ? a[0] : null;
                     analyze();
-                }).setNegativeButton("Отмена", null).show();
+                }).setNegativeButton(L.tr("Отмена", "Cancel", "Бас тарту"), null).show();
     }
 
     private static void copy(InputStream in, OutputStream out) throws java.io.IOException {

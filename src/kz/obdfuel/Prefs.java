@@ -23,6 +23,10 @@ public final class Prefs {
     public static boolean keepScreen(Context c) { return sp(c).getBoolean("keep_screen", true); }
     public static void setKeepScreen(Context c, boolean v) { sp(c).edit().putBoolean("keep_screen", v).apply(); }
 
+    /** UI language: "en" (default), "ru", "kk". */
+    public static String lang(Context c) { return sp(c).getString("lang", L.EN); }
+    public static void setLang(Context c, String v) { sp(c).edit().putString("lang", v).apply(); }
+
     public static String deviceName(Context c) { return sp(c).getString("dev_name", null); }
     public static String deviceAddr(Context c) { return sp(c).getString("dev_addr", null); }
     public static void setDevice(Context c, String addr, String name) { sp(c).edit().putString("dev_addr", addr).putString("dev_name", name).apply(); }

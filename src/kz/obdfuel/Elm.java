@@ -45,7 +45,7 @@ public class Elm {
                 closeQuietly();
             }
         }
-        throw new IOException("Не удалось подключиться к адаптеру: " + (first != null ? first.getMessage() : "?"));
+        throw new IOException(L.tr("Не удалось подключиться к адаптеру: ", "Could not connect to the adapter: ", "Адаптерге қосылу мүмкін болмады: ") + (first != null ? first.getMessage() : "?"));
     }
 
     public synchronized String cmd(String c, long timeoutMs) throws IOException {
@@ -57,11 +57,11 @@ public class Elm {
         while (System.currentTimeMillis() < end) {
             if (in.available() > 0) {
                 int b = in.read();
-                if (b < 0) throw new IOException("Соединение закрыто");
+                if (b < 0) throw new IOException(L.tr("Соединение закрыто", "Connection closed", "Байланыс жабылды"));
                 if (b == '>') return clean(sb.toString());
                 sb.append((char) b);
             } else {
-                try { Thread.sleep(4); } catch (InterruptedException e) { throw new IOException("Прервано"); }
+                try { Thread.sleep(4); } catch (InterruptedException e) { throw new IOException(L.tr("Прервано", "Interrupted", "Үзілді")); }
             }
         }
         return "TIMEOUT";
@@ -86,7 +86,7 @@ public class Elm {
             // one more try – some adapters need a second request after protocol search
             r = cmd("0100", 12000);
             if (!r.replace(" ", "").contains("4100"))
-                throw new IOException("ЭБУ не отвечает (" + r.replace('\n', ' ') + "). Включите зажигание или заведите двигатель.");
+                throw new IOException(L.tr("ЭБУ не отвечает (", "ECU does not respond (", "Басқару блогы жауап бермейді (") + r.replace('\n', ' ') + L.tr("). Включите зажигание или заведите двигатель.", "). Turn the ignition on or start the engine.", "). Тұтандыруды қосыңыз немесе қозғалтқышты оталдырыңыз."));
         }
         parseSupport(r, 0x00);
         for (int base : new int[]{0x20, 0x40}) {

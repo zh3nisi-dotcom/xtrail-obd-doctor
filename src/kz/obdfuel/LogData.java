@@ -75,7 +75,7 @@ public class LogData {
             }
             rows.add(row);
         }
-        if (header == null) throw new IOException("Пустой файл или нет заголовка CSV");
+        if (header == null) throw new IOException(L.tr("Пустой файл или нет заголовка CSV", "Empty file or no CSV header", "Файл бос немесе CSV тақырыбы жоқ"));
         d.n = rows.size();
         for (int c = 0; c < header.length; c++) {
             double[] a = new double[d.n];

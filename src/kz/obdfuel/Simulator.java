@@ -13,8 +13,8 @@ public class Simulator {
     public static void generate(Writer out, int fault, long seed) throws IOException {
         Random rnd = new Random(seed);
         Map<String, String> meta = new LinkedHashMap<>();
-        meta.put("start", "ДЕМО (синтетические данные)");
-        meta.put("vehicle", "Nissan X-Trail T32 2.5 (демо)");
+        meta.put("start", L.tr("ДЕМО (синтетические данные)", "DEMO (synthetic data)", "ДЕМО (синтетикалық деректер)"));
+        meta.put("vehicle", "Nissan X-Trail T32 2.5 (demo)");
         meta.put("dtc_stored", fault == FAULT_THERMOSTAT ? "P0128" : fault == FAULT_VACUUM_LEAK ? "P0171" : "");
         meta.put("dtc_pending", "");
         meta.put("dist_since_clear_km", "4210");

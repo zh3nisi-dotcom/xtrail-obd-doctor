@@ -40,7 +40,7 @@ public class CoolingLive {
         return (c * sty - st * sy) / den * 60.0;
     }
 
-    private String shown = null, pending = null; private double pendingSince = Double.NaN;
+    private double pendingSince = Double.NaN;
     private boolean above70;
 
     private double meanSpeed(double sec) {
@@ -49,32 +49,66 @@ public class CoolingLive {
         return c > 0 ? sum / c : Double.NaN;
     }
 
+    // state codes
+    static final int S_HOT_ALARM = 0, S_WARMUP = 1, S_LEAK = 2, S_NO_HEAT = 3, S_BEFORE_OPEN = 4, S_BELOW_OPEN = 5, S_HOT = 6, S_WORKING = 7;
+    private int shownCode = -1, pendingCode = -1;
+
     /** Raw state without debounce. */
-    private String rawState(double ect, double r) {
-        if (ect >= 105) return "ПЕРЕГРЕВ";
+    private int rawState(double ect) {
+        if (ect >= 105) return S_HOT_ALARM;
         if (ect >= 70) above70 = true; else if (ect < 67) above70 = false;
         if (!opened) {
-            if (!above70) return "Прогрев · малый круг (термостат закрыт)";
+            if (!above70) return S_WARMUP;
             double r2 = rate(120), v = meanSpeed(120);
-            if (!Double.isNaN(r2) && r2 < -0.5 && !Double.isNaN(v) && v > 40) return "⚠ Остывает на ходу ниже 82 °C — термостат может пропускать";
-            if (!Double.isNaN(r2) && r2 < -0.3) return "Малый круг · тепла не хватает (мороз/печка/ХХ)";
-            return "Малый круг · до открытия (≈82 °C)";
+            if (!Double.isNaN(r2) && r2 < -0.5 && !Double.isNaN(v) && v > 40) return S_LEAK;
+            if (!Double.isNaN(r2) && r2 < -0.3) return S_NO_HEAT;
+            return S_BEFORE_OPEN;
         }
-        String op = Double.isNaN(openTemp) ? "" : String.format(Locale.US, " (открылся ≈%.0f °C)", openTemp);
-        if (ect < (Double.isNaN(openTemp) ? 82 : openTemp) - 5) return "Ниже точки открытия — термостат должен закрыться";
-        if (ect > 100) return "Горячо · большой круг, вентилятор";
-        return "Рабочий режим · большой круг, регулирование" + op;
+        if (ect < (Double.isNaN(openTemp) ? 82 : openTemp) - 5) return S_BELOW_OPEN;
+        if (ect > 100) return S_HOT;
+        return S_WORKING;
+    }
+
+    private String text(int code, double ect) {
+        switch (code) {
+            case S_HOT_ALARM: return L.trf("ПЕРЕГРЕВ %.0f °C", "OVERHEATING %.0f °C", "ҚЫЗЫП КЕТУ %.0f °C", ect);
+            case S_WARMUP: return L.tr("Прогрев · малый круг (термостат закрыт)", "Warming up · small circuit (thermostat closed)", "Қызу · кіші шеңбер (термостат жабық)");
+            case S_LEAK: return L.tr("Остывает на ходу ниже 82 °C — термостат может пропускать", "Cooling down while driving below 82 °C — thermostat may be leaking", "Жүріп келе жатып 82 °C-тан төмен суиды — термостат өткізуі мүмкін");
+            case S_NO_HEAT: return L.tr("Малый круг · тепла не хватает (мороз/печка/ХХ)", "Small circuit · not enough heat (frost/heater/idle)", "Кіші шеңбер · жылу жетіспейді (аяз/пеш/бос жүріс)");
+            case S_BEFORE_OPEN: return L.tr("Малый круг · до открытия (≈82 °C)", "Small circuit · before opening (≈82 °C)", "Кіші шеңбер · ашылуға дейін (≈82 °C)");
+            case S_BELOW_OPEN: return L.tr("Ниже точки открытия — термостат должен закрыться", "Below opening point — thermostat should close", "Ашылу нүктесінен төмен — термостат жабылуы керек");
+            case S_HOT: return L.tr("Горячо · большой круг, вентилятор", "Hot · big circuit, radiator fan", "Ыстық · үлкен шеңбер, желдеткіш");
+            default:
+                String op = Double.isNaN(openTemp) ? "" : L.trf(" (открылся ≈%.0f °C)", " (opened ≈%.0f °C)", " (≈%.0f °C-та ашылды)", openTemp);
+                return L.tr("Рабочий режим · большой круг, регулирование", "Normal · big circuit, regulating", "Жұмыс режимі · үлкен шеңбер, реттеу") + op;
+        }
+    }
+
+    /** 0 = info (warming), 1 = ok, 2 = attention, 3 = alarm. */
+    public int level() {
+        switch (shownCode) {
+            case S_HOT_ALARM: case S_LEAK: return 3;
+            case S_NO_HEAT: case S_BELOW_OPEN: case S_HOT: return 2;
+            case S_WORKING: return 1;
+            default: return 0;
+        }
+    }
+
+    /** Short headline for the banner, e.g. "Coolant 85 °C". */
+    public String headline() {
+        if (win.isEmpty()) return L.tr("ОЖ: нет данных", "Coolant: no data", "СС: дерек жоқ");
+        return L.trf("ОЖ %.0f °C", "Coolant %.0f °C", "СС %.0f °C", win.peekLast()[1]);
     }
 
     public String status() {
-        if (win.isEmpty()) return "нет данных ОЖ";
+        if (win.isEmpty()) return L.tr("нет данных ОЖ", "no coolant data", "СС деректері жоқ");
         double t = win.peekLast()[0], ect = win.peekLast()[1], r = rate(90);
-        String st = rawState(ect, r);
-        boolean urgent = st.startsWith("ПЕРЕГРЕВ") || shown == null;
-        if (urgent || st.equals(shown)) { shown = st; pending = null; }
-        else if (!st.equals(pending)) { pending = st; pendingSince = t; }
-        else if (t - pendingSince >= 60) { shown = st; pending = null; }  // change only after 60 s
-        String rs = Double.isNaN(r) ? "" : String.format(Locale.US, " · %+.1f °C/мин", r);
-        return (shown.startsWith("ПЕРЕГРЕВ") ? "ПЕРЕГРЕВ " + (int) ect + " °C" : shown) + rs;
+        int st = rawState(ect);
+        boolean urgent = st == S_HOT_ALARM || shownCode < 0;
+        if (urgent || st == shownCode) { shownCode = st; pendingCode = -1; }
+        else if (st != pendingCode) { pendingCode = st; pendingSince = t; }
+        else if (t - pendingSince >= 60) { shownCode = st; pendingCode = -1; }  // change only after 60 s
+        String rs = Double.isNaN(r) ? "" : L.trf(" · %+.1f °C/мин", " · %+.1f °C/min", " · %+.1f °C/мин", r);
+        return text(shownCode, ect) + rs;
     }
 }

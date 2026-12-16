@@ -7,7 +7,7 @@ Terms and their translations — [glossary](GLOSSARY.md).
 
 An Android app for the **Nissan X-Trail T32 2.5** (QR25DE engine, CVT) and a Bluetooth **ELM327** adapter.
 It logs engine data over OBD-II and helps find the causes of high fuel consumption.
-On the phone it is called **"OBD Doctor"**.
+On the phone it is called **"OBD Doctor"**. The interface is dark and available in three languages: English (default), Russian and Kazakh — change the language in Settings.
 
 > The app's conclusions point to where to look; they are not a final diagnosis. Thresholds are approximate.
 
@@ -29,10 +29,11 @@ Requires an ELM327 adapter using **classic Bluetooth** (Bluetooth LE adapters ar
 
 ## Settings
 
-The ⚙ icon at the top of the main screen opens "Settings":
+The ⚙ icon at the top of every screen opens "Settings". The bottom bar switches between Record · Analysis · Modules.
 
 | Setting | What it does |
 |---|---|
+| App language | English (default), Русский, Қазақша |
 | ELM327 adapter | choose the paired adapter |
 | Polling mode | "Fuel" — only the parameters needed for fuel and cooling analysis, updated more often; "Full" — all ~30 parameters |
 | Correction factor | adjusts the fuel calculation using a full-tank-to-full-tank test (0.5–2.0) |

@@ -5,45 +5,54 @@ public class Params {
     public static final int T_NONE = 0, T_FAST = 1, T_MED = 2, T_SLOW = 3;
 
     public static class P {
-        public final String col, label, unit, fmt; public final int pid, tier;
-        P(String col, int pid, int tier, String label, String unit, String fmt) {
-            this.col = col; this.pid = pid; this.tier = tier; this.label = label; this.unit = unit; this.fmt = fmt;
+        public final String col, fmt; public final int pid, tier;
+        /** Label and unit in the current language (see {@link #relabel()}). */
+        public String label, unit;
+        final String[] labels, units; // ru, en, kk
+        P(String col, int pid, int tier, String lRu, String lEn, String lKk, String uRu, String uEn, String uKk, String fmt) {
+            this.col = col; this.pid = pid; this.tier = tier; this.fmt = fmt;
+            labels = new String[]{lRu, lEn, lKk}; units = new String[]{uRu, uEn, uKk};
+            label = lEn; unit = uEn;
         }
+        void apply() { label = L.tr(labels[0], labels[1], labels[2]); unit = L.tr(units[0], units[1], units[2]); }
     }
 
+    /** Re-apply labels/units after {@link L#lang} changed. */
+    public static void relabel() { for (P p : ALL) p.apply(); }
+
     public static final P[] ALL = {
-            new P("t_ms", -1, T_NONE, "Время", "мс", "%.0f"),
-            new P("rpm", 0x0C, T_FAST, "Обороты", "об/мин", "%.0f"),
-            new P("speed", 0x0D, T_FAST, "Скорость", "км/ч", "%.0f"),
-            new P("maf", 0x10, T_FAST, "ДМРВ (расход воздуха)", "г/с", "%.2f"),
-            new P("load", 0x04, T_FAST, "Нагрузка расчётная", "%", "%.0f"),
-            new P("throttle", 0x11, T_FAST, "Дроссель", "%", "%.1f"),
-            new P("stft", 0x06, T_FAST, "Коррекция кратк. STFT", "%", "%+.1f"),
-            new P("ltft", 0x07, T_MED, "Коррекция долг. LTFT", "%", "%+.1f"),
-            new P("coolant", 0x05, T_MED, "Темп. ОЖ", "°C", "%.0f"),
-            new P("iat", 0x0F, T_MED, "Темп. впуска", "°C", "%.0f"),
-            new P("map", 0x0B, T_MED, "Давление во впуске", "кПа", "%.0f"),
-            new P("timing", 0x0E, T_MED, "Угол опережения", "°", "%.1f"),
-            new P("fuel_status", 0x03, T_MED, "Статус топл. системы", "", "%.0f"),
-            new P("lambda_cmd", 0x44, T_MED, "λ заданная ЭБУ", "", "%.3f"),
-            new P("o2_lambda", 0x34, T_SLOW, "λ по AF-сенсору", "", "%.3f"),
-            new P("o2s1_v", 0x14, T_SLOW, "Датчик O2 B1S1", "В", "%.2f"),
-            new P("o2s2_v", 0x15, T_SLOW, "Датчик O2 B1S2 (после кат.)", "В", "%.2f"),
-            new P("volt", 0x42, T_SLOW, "Напряжение бортсети", "В", "%.1f"),
-            new P("fuel_level", 0x2F, T_SLOW, "Уровень топлива", "%", "%.0f"),
-            new P("ambient", 0x46, T_SLOW, "Наружная температура", "°C", "%.0f"),
-            new P("baro", 0x33, T_SLOW, "Атм. давление", "кПа", "%.0f"),
-            new P("fuel_rate_ecu", 0x5E, T_SLOW, "Расход по ЭБУ", "л/ч", "%.2f"),
-            new P("run_time", 0x1F, T_SLOW, "Время с запуска", "с", "%.0f"),
-            new P("purge", 0x2E, T_SLOW, "Продувка адсорбера (EVAP)", "%", "%.0f"),
-            new P("abs_load", 0x43, T_SLOW, "Нагрузка абсолютная", "%", "%.0f"),
-            new P("rel_throttle", 0x45, T_SLOW, "Дроссель относительный", "%", "%.1f"),
-            new P("pedal", 0x49, T_SLOW, "Педаль газа", "%", "%.0f"),
-            new P("cmd_throttle", 0x4C, T_SLOW, "Дроссель заданный", "%", "%.1f"),
-            new P("oil_temp", 0x5C, T_SLOW, "Темп. масла", "°C", "%.0f"),
-            new P("cat_temp", 0x3C, T_SLOW, "Темп. катализатора", "°C", "%.0f"),
-            new P("fuel_press", 0x0A, T_SLOW, "Давление топлива", "кПа", "%.0f"),
-            new P("fuel_lph", -1, T_NONE, "Расход топлива (расчёт)", "л/ч", "%.2f"),
+            new P("t_ms", -1, T_NONE, "Время", "Time", "Уақыт", "мс", "ms", "мс", "%.0f"),
+            new P("rpm", 0x0C, T_FAST, "Обороты", "Engine speed", "Айналым саны", "об/мин", "rpm", "айн/мин", "%.0f"),
+            new P("speed", 0x0D, T_FAST, "Скорость", "Speed", "Жылдамдық", "км/ч", "km/h", "км/сағ", "%.0f"),
+            new P("maf", 0x10, T_FAST, "ДМРВ (расход воздуха)", "MAF (air flow)", "ДМРВ (ауа шығыны)", "г/с", "g/s", "г/с", "%.2f"),
+            new P("load", 0x04, T_FAST, "Нагрузка расчётная", "Calculated load", "Есептік жүктеме", "%", "%", "%", "%.0f"),
+            new P("throttle", 0x11, T_FAST, "Дроссель", "Throttle", "Дроссель", "%", "%", "%", "%.1f"),
+            new P("stft", 0x06, T_FAST, "Коррекция кратк. STFT", "Short-term trim STFT", "Қысқа мерзімді түзету STFT", "%", "%", "%", "%+.1f"),
+            new P("ltft", 0x07, T_MED, "Коррекция долг. LTFT", "Long-term trim LTFT", "Ұзақ мерзімді түзету LTFT", "%", "%", "%", "%+.1f"),
+            new P("coolant", 0x05, T_MED, "Темп. ОЖ", "Coolant temp", "СС температурасы", "°C", "°C", "°C", "%.0f"),
+            new P("iat", 0x0F, T_MED, "Темп. впуска", "Intake air temp", "Кірістегі ауа темп.", "°C", "°C", "°C", "%.0f"),
+            new P("map", 0x0B, T_MED, "Давление во впуске", "Intake pressure (MAP)", "Кіріс коллекторындағы қысым", "кПа", "kPa", "кПа", "%.0f"),
+            new P("timing", 0x0E, T_MED, "Угол опережения", "Ignition timing", "Тұтандырудың озу бұрышы", "°", "°", "°", "%.1f"),
+            new P("fuel_status", 0x03, T_MED, "Статус топл. системы", "Fuel system status", "Отын жүйесінің күйі", "", "", "", "%.0f"),
+            new P("lambda_cmd", 0x44, T_MED, "λ заданная ЭБУ", "Commanded λ", "Берілген λ", "", "", "", "%.3f"),
+            new P("o2_lambda", 0x34, T_SLOW, "λ по AF-сенсору", "λ (AF sensor)", "λ (AF-датчигі)", "", "", "", "%.3f"),
+            new P("o2s1_v", 0x14, T_SLOW, "Датчик O2 B1S1", "O2 sensor B1S1", "O2 датчигі B1S1", "В", "V", "В", "%.2f"),
+            new P("o2s2_v", 0x15, T_SLOW, "Датчик O2 B1S2 (после кат.)", "O2 sensor B1S2 (post-cat)", "O2 датчигі B1S2 (катализатордан кейін)", "В", "V", "В", "%.2f"),
+            new P("volt", 0x42, T_SLOW, "Напряжение бортсети", "System voltage", "Борттық желі кернеуі", "В", "V", "В", "%.1f"),
+            new P("fuel_level", 0x2F, T_SLOW, "Уровень топлива", "Fuel level", "Отын деңгейі", "%", "%", "%", "%.0f"),
+            new P("ambient", 0x46, T_SLOW, "Наружная температура", "Outside temp", "Сыртқы температура", "°C", "°C", "°C", "%.0f"),
+            new P("baro", 0x33, T_SLOW, "Атм. давление", "Barometric pressure", "Атмосфералық қысым", "кПа", "kPa", "кПа", "%.0f"),
+            new P("fuel_rate_ecu", 0x5E, T_SLOW, "Расход по ЭБУ", "ECU fuel rate", "Басқару блогы бойынша шығын", "л/ч", "L/h", "л/сағ", "%.2f"),
+            new P("run_time", 0x1F, T_SLOW, "Время с запуска", "Run time", "Іске қосылғаннан бергі уақыт", "с", "s", "с", "%.0f"),
+            new P("purge", 0x2E, T_SLOW, "Продувка адсорбера (EVAP)", "EVAP purge", "Адсорберді үрлеу (EVAP)", "%", "%", "%", "%.0f"),
+            new P("abs_load", 0x43, T_SLOW, "Нагрузка абсолютная", "Absolute load", "Абсолюттік жүктеме", "%", "%", "%", "%.0f"),
+            new P("rel_throttle", 0x45, T_SLOW, "Дроссель относительный", "Relative throttle", "Салыстырмалы дроссель", "%", "%", "%", "%.1f"),
+            new P("pedal", 0x49, T_SLOW, "Педаль газа", "Accelerator pedal", "Газ педалі", "%", "%", "%", "%.0f"),
+            new P("cmd_throttle", 0x4C, T_SLOW, "Дроссель заданный", "Commanded throttle", "Берілген дроссель", "%", "%", "%", "%.1f"),
+            new P("oil_temp", 0x5C, T_SLOW, "Темп. масла", "Oil temp", "Май температурасы", "°C", "°C", "°C", "%.0f"),
+            new P("cat_temp", 0x3C, T_SLOW, "Темп. катализатора", "Catalyst temp", "Катализатор температурасы", "°C", "°C", "°C", "%.0f"),
+            new P("fuel_press", 0x0A, T_SLOW, "Давление топлива", "Fuel pressure", "Отын қысымы", "кПа", "kPa", "кПа", "%.0f"),
+            new P("fuel_lph", -1, T_NONE, "Расход топлива (расчёт)", "Fuel flow (calculated)", "Отын шығыны (есеп)", "л/ч", "L/h", "л/сағ", "%.2f"),
     };
 
     /** PIDs read once at start and stored in the log header. */
@@ -95,11 +104,11 @@ public class Params {
     public static String fuelStatusText(double v) {
         if (Double.isNaN(v)) return "—";
         int s = (int) v;
-        if ((s & 2) != 0) return "замкн. контур";
-        if ((s & 1) != 0) return "откр. (холодный)";
-        if ((s & 4) != 0) return "откр. (нагрузка/торм.)";
-        if ((s & 8) != 0) return "откр. (неиспр.)";
-        if ((s & 16) != 0) return "замкн. (неиспр. O2)";
+        if ((s & 2) != 0) return L.tr("замкн. контур", "closed loop", "тұйық контур");
+        if ((s & 1) != 0) return L.tr("откр. (холодный)", "open (cold)", "ашық (суық)");
+        if ((s & 4) != 0) return L.tr("откр. (нагрузка/торм.)", "open (load/decel)", "ашық (жүктеме/тежеу)");
+        if ((s & 8) != 0) return L.tr("откр. (неиспр.)", "open (fault)", "ашық (ақау)");
+        if ((s & 16) != 0) return L.tr("замкн. (неиспр. O2)", "closed (O2 fault)", "тұйық (O2 ақауы)");
         return "—";
     }
 }

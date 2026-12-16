@@ -45,14 +45,14 @@ public class ModuleScanner {
 
     public static String guessName(int req) {
         switch (req) {
-            case 0x7E0: return "Двигатель (ECM)";
-            case 0x7E1: return "Вариатор (TCM)";
-            case 0x740: return "ABS/VDC (вероятно)";
-            case 0x742: return "Электроусилитель руля (вероятно)";
-            case 0x743: return "Комбинация приборов (вероятно)";
-            case 0x745: return "Кузовной блок BCM (вероятно)";
-            case 0x752: return "Подушки безопасности SRS (вероятно)";
-            default: return String.format(Locale.US, "Блок 0x%03X", req);
+            case 0x7E0: return L.tr("Двигатель (ECM)", "Engine (ECM)", "Қозғалтқыш (ECM)");
+            case 0x7E1: return L.tr("Вариатор (TCM)", "CVT (TCM)", "Вариатор (TCM)");
+            case 0x740: return L.tr("ABS/VDC (вероятно)", "ABS/VDC (probably)", "ABS/VDC (шамасы)");
+            case 0x742: return L.tr("Электроусилитель руля (вероятно)", "Electric power steering (probably)", "Рульдің электр күшейткіші (шамасы)");
+            case 0x743: return L.tr("Комбинация приборов (вероятно)", "Instrument cluster (probably)", "Аспаптар тақтасы (шамасы)");
+            case 0x745: return L.tr("Кузовной блок BCM (вероятно)", "Body control module BCM (probably)", "Кузов блогы BCM (шамасы)");
+            case 0x752: return L.tr("Подушки безопасности SRS (вероятно)", "Airbags SRS (probably)", "Қауіпсіздік жастықтары SRS (шамасы)");
+            default: return L.trf("Блок 0x%03X", "Module 0x%03X", "0x%03X блогы", req);
         }
     }
 
@@ -77,7 +77,7 @@ public class ModuleScanner {
                 if (p != null && p.cancelled()) break;
                 int req = ids.get(k);
                 if (responders.contains(req)) continue;
-                if (p != null) p.onProgress(k, ids.size(), String.format(Locale.US, "0x%03X… найдено блоков: %d", req, found.size()));
+                if (p != null) p.onProgress(k, ids.size(), L.trf("0x%03X… найдено блоков: %d", "0x%03X… modules found: %d", "0x%03X… табылған блоктар: %d", req, found.size()));
                 Module m = probe(elm, req);
                 if (m != null) {
                     found.add(m);
@@ -87,7 +87,7 @@ public class ModuleScanner {
         } finally {
             restore(elm);
         }
-        if (p != null) p.onProgress(ids.size(), ids.size(), "Готово");
+        if (p != null) p.onProgress(ids.size(), ids.size(), L.tr("Готово", "Done", "Дайын"));
         return found;
     }
 
@@ -129,7 +129,7 @@ public class ModuleScanner {
             parseKwp(msg2, m.dtcs);
         } else {
             m.protocol = "?";
-            m.error = "Блок ответил, но не поддерживает чтение ошибок этими запросами (" + hex(msg) + ")";
+            m.error = L.trf("Блок ответил, но не поддерживает чтение ошибок этими запросами (%s)", "The module responded but does not support reading codes with these requests (%s)", "Блок жауап берді, бірақ бұл сұраулар арқылы қателерді оқуды қолдамайды (%s)", hex(msg));
         }
         return m;
     }
@@ -251,24 +251,24 @@ public class ModuleScanner {
     public static String describe(String code) {
         String c = code.length() >= 5 ? code.substring(0, 5) : code;
         String[][] h = {
-                {"U1000", "нет связи по шине CAN (часто из-за разряда АКБ/перебоев питания)"},
-                {"U1010", "внутренняя ошибка связи блока по CAN"},
-                {"C1101", "датчик скорости колеса задний правый"}, {"C1102", "датчик скорости колеса задний левый"},
-                {"C1103", "датчик скорости колеса передний правый"}, {"C1104", "датчик скорости колеса передний левый"},
-                {"C1111", "мотор насоса ABS"}, {"C1113", "датчик ускорения (G-sensor)"},
-                {"C1145", "датчик угла поворота руля / датчик рыскания"},
-                {"C1155", "датчик уровня/давления тормозной жидкости"},
-                {"P17F0", "проскальзывание ремня вариатора"}, {"P17F1", "проскальзывание ремня вариатора"},
-                {"P0744", "блокировка гидротрансформатора"}, {"P0746", "клапан управления давлением вариатора"},
-                {"P0841", "датчик давления масла вариатора"}, {"P0711", "датчик температуры масла вариатора"},
-                {"P0171", "бедная смесь"}, {"P0172", "богатая смесь"}, {"P0128", "термостат / медленный прогрев"},
+                {"U1000", L.tr("нет связи по шине CAN (часто из-за разряда АКБ/перебоев питания)", "no communication on the CAN bus (often due to a flat battery / power interruptions)", "CAN шинасы бойынша байланыс жоқ (көбіне аккумулятордың отырып қалуынан/қуаттың үзілуінен)")},
+                {"U1010", L.tr("внутренняя ошибка связи блока по CAN", "module internal CAN communication error", "блоктың CAN бойынша ішкі байланыс қатесі")},
+                {"C1101", L.tr("датчик скорости колеса задний правый", "rear right wheel speed sensor", "артқы оң дөңгелек жылдамдығының датчигі")}, {"C1102", L.tr("датчик скорости колеса задний левый", "rear left wheel speed sensor", "артқы сол дөңгелек жылдамдығының датчигі")},
+                {"C1103", L.tr("датчик скорости колеса передний правый", "front right wheel speed sensor", "алдыңғы оң дөңгелек жылдамдығының датчигі")}, {"C1104", L.tr("датчик скорости колеса передний левый", "front left wheel speed sensor", "алдыңғы сол дөңгелек жылдамдығының датчигі")},
+                {"C1111", L.tr("мотор насоса ABS", "ABS pump motor", "ABS сорғысының моторы")}, {"C1113", L.tr("датчик ускорения (G-sensor)", "acceleration sensor (G sensor)", "үдеу датчигі (G-sensor)")},
+                {"C1145", L.tr("датчик угла поворота руля / датчик рыскания", "steering angle sensor / yaw rate sensor", "рульдің бұрылу бұрышы датчигі / бұрылыс жылдамдығы (yaw) датчигі")},
+                {"C1155", L.tr("датчик уровня/давления тормозной жидкости", "brake fluid level/pressure sensor", "тежегіш сұйықтығының деңгей/қысым датчигі")},
+                {"P17F0", L.tr("проскальзывание ремня вариатора", "CVT belt slip", "вариатор белдігінің тайғанауы")}, {"P17F1", L.tr("проскальзывание ремня вариатора", "CVT belt slip", "вариатор белдігінің тайғанауы")},
+                {"P0744", L.tr("блокировка гидротрансформатора", "torque converter lock-up", "гидротрансформатордың бұғатталуы")}, {"P0746", L.tr("клапан управления давлением вариатора", "CVT pressure control solenoid valve", "вариатор қысымын басқару клапаны")},
+                {"P0841", L.tr("датчик давления масла вариатора", "CVT fluid pressure sensor", "вариатор майының қысым датчигі")}, {"P0711", L.tr("датчик температуры масла вариатора", "CVT fluid temperature sensor", "вариатор майының температура датчигі")},
+                {"P0171", L.tr("бедная смесь", "lean mixture", "кедей қоспа")}, {"P0172", L.tr("богатая смесь", "rich mixture", "бай қоспа")}, {"P0128", L.tr("термостат / медленный прогрев", "thermostat / slow warm-up", "термостат / баяу қызу")},
         };
         for (String[] x : h) if (x[0].equals(c)) return x[1];
         switch (code.charAt(0)) {
-            case 'P': return "силовой агрегат";
-            case 'C': return "шасси (тормоза, ABS/VDC, рулевое, привод)";
-            case 'B': return "кузов (подушки, свет, комфорт)";
-            case 'U': return "связь между блоками";
+            case 'P': return L.tr("силовой агрегат", "powertrain", "күш агрегаты");
+            case 'C': return L.tr("шасси (тормоза, ABS/VDC, рулевое, привод)", "chassis (brakes, ABS/VDC, steering, driveline)", "шасси (тежегіштер, ABS/VDC, руль, жетек)");
+            case 'B': return L.tr("кузов (подушки, свет, комфорт)", "body (airbags, lighting, comfort)", "кузов (жастықтар, жарық, жайлылық)");
+            case 'U': return L.tr("связь между блоками", "communication between modules", "блоктар арасындағы байланыс");
             default: return "";
         }
     }
@@ -277,19 +277,19 @@ public class ModuleScanner {
         StringBuilder sb = new StringBuilder();
         int total = 0;
         for (Module m : mods) {
-            sb.append(String.format(Locale.US, "%s  [запрос 0x%03X → ответ 0x%03X, %s]\n", m.name, m.reqId, m.respId, m.protocol));
+            sb.append(L.trf("%s  [запрос 0x%03X → ответ 0x%03X, %s]\n", "%s  [request 0x%03X → response 0x%03X, %s]\n", "%s  [сұрау 0x%03X → жауап 0x%03X, %s]\n", m.name, m.reqId, m.respId, m.protocol));
             if (m.error != null) sb.append("   ").append(m.error).append('\n');
-            else if (m.dtcs.isEmpty()) sb.append("   ошибок нет\n");
+            else if (m.dtcs.isEmpty()) sb.append(L.tr("   ошибок нет\n", "   no codes\n", "   қателер жоқ\n"));
             for (Dtc d : m.dtcs) {
                 total++;
                 List<String> fl = new ArrayList<>();
-                if (d.active) fl.add("активна");
-                if (d.confirmed) fl.add("сохранена");
-                if (d.pending) fl.add("ожидающая");
-                sb.append("   ").append(d.code).append(" (статус ").append(d.status)
+                if (d.active) fl.add(L.tr("активна", "active", "белсенді"));
+                if (d.confirmed) fl.add(L.tr("сохранена", "stored", "сақталған"));
+                if (d.pending) fl.add(L.tr("ожидающая", "pending", "күтудегі"));
+                sb.append("   ").append(d.code).append(L.tr(" (статус ", " (status ", " (күйі ")).append(d.status)
                         .append(fl.isEmpty() ? "" : ": " + String.join(", ", fl)).append(") — ").append(describe(d.code)).append('\n');
             }
         }
-        return String.format(Locale.US, "Найдено блоков: %d, кодов ошибок: %d\n\n", mods.size(), total) + sb;
+        return L.trf("Найдено блоков: %d, кодов ошибок: %d\n\n", "Modules found: %d, trouble codes: %d\n\n", "Табылған блоктар: %d, қате кодтары: %d\n\n", mods.size(), total) + sb;
     }
 }

@@ -20,13 +20,13 @@ public class ObdLogger implements Runnable {
     public interface Listener {
         void onStatus(String s);
         void onDtc(String stored, String pending);
-        void onValues(double[] v, int rows, double tripKm, double tripL, String cooling);
+        void onValues(double[] v, int rows, double tripKm, double tripL, String cooling, String coolingHeadline, int coolingLevel);
         void onStopped(String reason, File file);
     }
 
     private final BluetoothDevice dev;
     private final File dir;
-    private final Listener L;
+    private final Listener cb;
     private final double calib;
     private final boolean fullPoll;
     /** Slow PIDs still polled in the lighter "fuel" mode: wideband lambda, voltage, EVAP purge. */
@@ -35,7 +35,7 @@ public class ObdLogger implements Runnable {
     private Thread thread;
 
     public ObdLogger(BluetoothDevice dev, File dir, double calib, boolean fullPoll, Listener l) {
-        this.dev = dev; this.dir = dir; this.calib = calib; this.fullPoll = fullPoll; this.L = l;
+        this.dev = dev; this.dir = dir; this.calib = calib; this.fullPoll = fullPoll; this.cb = l;
     }
 
     public void start() { thread = new Thread(this, "obd-logger"); thread.start(); }
@@ -49,16 +49,16 @@ public class ObdLogger implements Runnable {
         Elm elm = new Elm();
         File file = null;
         LogWriter lw = null;
-        String reason = "Остановлено";
+        String reason = L.tr("Остановлено", "Stopped", "Тоқтатылды");
         try {
-            L.onStatus("Подключение к адаптеру…");
+            cb.onStatus(L.tr("Подключение к адаптеру…", "Connecting to the adapter…", "Адаптерге қосылуда…"));
             elm.connect(dev);
-            L.onStatus("Инициализация ELM327, поиск протокола…");
+            cb.onStatus(L.tr("Инициализация ELM327, поиск протокола…", "Initialising ELM327, searching for protocol…", "ELM327 іске қосылуда, протокол ізделуде…"));
             String proto = elm.init();
-            L.onStatus("Протокол: " + proto + ". Чтение ошибок…");
+            cb.onStatus(L.tr("Протокол: ", "Protocol: ", "Протокол: ") + proto + L.tr(". Чтение ошибок…", ". Reading fault codes…", ". Қате кодтары оқылуда…"));
             String stored = join(elm.dtc("03"));
             String pending = join(elm.dtc("07"));
-            L.onDtc(stored, pending);
+            cb.onDtc(stored, pending);
 
             Map<String, String> meta = new LinkedHashMap<>();
             meta.put("start", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()));
@@ -96,7 +96,7 @@ public class ObdLogger implements Runnable {
             List<Integer> medSeq = new ArrayList<>();
             for (int p : med) { if (p == 0x05) continue; medSeq.add(p); if (med.contains(0x05)) medSeq.add(0x05); }
             if (medSeq.isEmpty() && med.contains(0x05)) medSeq.add(0x05);
-            L.onStatus("Запись… Опрашивается PID: " + (fast.size() + med.size() + slow.size()) + " (" + elm.supportedList() + ")");
+            cb.onStatus(L.tr("Запись… Опрашивается PID: ", "Recording… Polling PIDs: ", "Жазылуда… Сұралатын PID: ") + (fast.size() + med.size() + slow.size()));
 
             double[] last = new double[LogData.COLUMNS.length];
             Arrays.fill(last, Double.NaN);
@@ -120,7 +120,7 @@ public class ObdLogger implements Runnable {
                     Params.P par = Params.byPid(p);
                     if (par != null) row[LogWriter.idx(par.col)] = Params.decode(p, b);
                 }
-                if (errors > 25) throw new java.io.IOException("Связь с ЭБУ потеряна (двигатель заглушён?)");
+                if (errors > 25) throw new java.io.IOException(L.tr("Связь с ЭБУ потеряна (двигатель заглушён?)", "Lost contact with the ECU (engine switched off?)", "Басқару блогымен байланыс үзілді (қозғалтқыш сөндірілді ме?)"));
                 long now = System.currentTimeMillis();
                 row[0] = now - t0;
                 for (int i = 1; i < row.length; i++) if (!Double.isNaN(row[i])) last[i] = row[i];
@@ -136,15 +136,16 @@ public class ObdLogger implements Runnable {
                 prevT = now;
                 if (!Double.isNaN(row[i("coolant")])) cool.add(now / 1000.0, row[i("coolant")], last[i("speed")]);
                 lw.row(row);
-                L.onValues(last.clone(), lw.rows(), tripKm, tripL, cool.status());
+                String cst = cool.status();
+                cb.onValues(last.clone(), lw.rows(), tripKm, tripL, cst, cool.headline(), cool.level());
             }
         } catch (Exception e) {
-            reason = running ? "Ошибка: " + e.getMessage() : "Остановлено";
+            reason = running ? L.tr("Ошибка: ", "Error: ", "Қате: ") + e.getMessage() : L.tr("Остановлено", "Stopped", "Тоқтатылды");
         } finally {
             try { if (lw != null) lw.close(); } catch (Exception ignored) { }
             elm.close();
             running = false;
-            L.onStopped(reason, file);
+            cb.onStopped(reason, file);
         }
     }
 
