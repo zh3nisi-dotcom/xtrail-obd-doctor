@@ -1,6 +1,8 @@
 # X-Trail OBD Doctor — description (English)
 
 🌐 [Русский](README.ru.md) · [English](README.en.md) · [Қазақша](README.kk.md)
+Terms and their translations — [glossary](GLOSSARY.md).
+
 
 An Android app for the **Nissan X-Trail T32 2.5** (QR25DE engine, CVT) and a Bluetooth **ELM327** adapter.
 It logs engine data over OBD-II and helps find the causes of high fuel consumption.

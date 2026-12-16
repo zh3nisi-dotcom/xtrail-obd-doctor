@@ -15,4 +15,5 @@
 |---|---|
 | 📦 APK | [`releases/`](releases/) — Android 8.0+, ELM327 Bluetooth Classic |
 | 📝 Изменения · Changes · Өзгерістер | [CHANGELOG.md](CHANGELOG.md) |
+| 📖 Термины · Glossary · Терминдер | [docs/GLOSSARY.md](docs/GLOSSARY.md) |
 | 🛠 Сборка · Build · Құрастыру | `tools/build.sh` |
